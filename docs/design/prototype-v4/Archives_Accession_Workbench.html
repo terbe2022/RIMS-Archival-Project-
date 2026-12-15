@@ -1,0 +1,952 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#183e41"><title>Archives Accession Workbench · V4</title><meta name="description" content="A synthetic-data proposal for archival content review.">
+<style>
+:root{font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;color:#233448;background:#f5f7fa;--blue:#214f7e;--navy:#193e64;--muted:#5c6c7c;--line:#dce3eb;--pale:#edf3fa;--amber:#815315;--green:#28634d;--shadow:0 12px 35px #193e6412}*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}button,a,input,select,textarea{outline-offset:4px}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #ae6a09}button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.55}a{color:var(--blue)}button{border:1px solid #bccbd9;background:#fff;border-radius:7px;padding:9px 14px;color:#244769;font-weight:600;line-height:1.35}button:hover:not(:disabled){background:#edf3fa;border-color:#7694b4}button.primary{background:var(--blue);color:white;border-color:var(--blue)}button.primary:hover{background:#183d63}button.quiet{border-color:transparent;background:transparent}button.small{font-size:.875rem;padding:7px 10px}button.danger{color:#9c3434;border-color:#cfa5a5}input,select,textarea{width:100%;border:1px solid #b9c7d5;background:#fff;color:#233448;border-radius:6px;padding:10px 12px;min-height:43px}select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%235c6c7c' stroke-width='1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;padding-right:32px}input[type=checkbox]{width:17px;min-height:17px;height:17px;accent-color:var(--blue);flex-shrink:0}textarea{resize:vertical;min-height:105px;line-height:1.55}label{font-size:.875rem;font-weight:600;display:block}label>input,label>select,label>textarea{margin-top:6px}p{line-height:1.6;margin:8px 0 16px}h1,h2,h3{letter-spacing:-.025em;line-height:1.25;color:#213c58}h1{font-size:2rem;margin:0 0 10px;font-weight:650}h2{font-size:1.25rem;margin:0 0 12px}h3{font-size:1rem;margin:0 0 8px}small,.small{font-size:.875rem}.muted{color:var(--muted)}.eyebrow{font-size:.75rem;text-transform:uppercase;letter-spacing:.13em;font-weight:700;color:#668097;margin-bottom:12px}.skip{position:fixed;top:-70px;left:12px;z-index:30;background:white;padding:12px}.skip:focus{top:8px}.shell{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}.sidebar{position:sticky;top:0;height:100vh;background:#fff;border-right:1px solid var(--line);padding:30px 18px 20px;display:flex;flex-direction:column;gap:32px}.brand{display:flex;gap:12px;align-items:center;padding:0 10px;font-weight:650;color:var(--navy);line-height:1.4;letter-spacing:-.02em}.brand-mark{width:37px;height:42px;flex-shrink:0;color:#fff;background:var(--navy);border-radius:7px;display:grid;place-items:center}.brand span{font-size:.93rem}.brand small{display:block;font-size:.75rem;font-weight:500;color:#647587;letter-spacing:0}nav{display:grid;gap:5px}nav button{display:flex;gap:12px;align-items:center;text-align:left;border:0;background:transparent;padding:12px 13px;font-size:.9rem;color:#5d6e7e;font-weight:500;line-height:1.45}nav button.active{background:#eaf1f9;color:#214f7e;font-weight:650}svg.icon{width:19px;height:19px;flex-shrink:0;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.nav-label{font-size:.7rem;letter-spacing:.14em;color:#718297;margin:0 13px 10px;font-weight:700}.side-bottom{margin-top:auto;border-top:1px solid var(--line);padding-top:18px}.side-bottom p{font-size:.75rem;margin:14px 12px 0;color:#738296}.topbar{background:#fff;border-bottom:1px solid var(--line);height:65px;padding:0 32px;display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:.875rem}.prototype-tag{display:inline-flex;align-items:center;gap:8px;color:var(--blue);background:var(--pale);border:1px solid #cfdeec;border-radius:5px;padding:5px 9px;font-size:.75rem;font-weight:650;white-space:nowrap}.main{min-width:0}.content{padding:27px 32px 45px;max-width:1900px;margin:0 auto}.notice{color:#677789;font-size:.8125rem;margin-bottom:25px}.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin:26px 0 24px}.page-head p{margin-bottom:0;color:var(--muted);max-width:760px}.workflow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden}.workflow button{border:0;border-right:1px solid var(--line);border-radius:0;padding:13px 16px;text-align:left;font-size:.875rem;font-weight:500;color:#617387;display:flex;gap:10px;align-items:center;justify-content:space-between;min-height:51px}.workflow button:last-child{border-right:0}.workflow button.current{background:var(--pale);box-shadow:inset 0 -3px var(--blue);color:var(--blue);font-weight:650}.card{background:#fff;border:1px solid var(--line);border-radius:9px;padding:23px;box-shadow:0 2px 3px #193e6403}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.stack{display:grid;gap:20px}.flex{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.between{justify-content:space-between}.badge{display:inline-flex;border-radius:5px;padding:4px 8px;font-size:.8125rem;line-height:1.35;font-weight:550;background:#edf1f5;color:#4e6277;border:1px solid #dae1e9;max-width:100%}.badge.blue{background:#eaf2fc;color:#27527e;border-color:#d1e0f1}.badge.green{background:#edf6f0;color:#28634d;border-color:#cee3d6}.badge.amber{background:#fcf4e8;color:#815315;border-color:#ecd8ba}.badge.purple{background:#f3eef8;color:#6b4b85;border-color:#e1d4ed}.badge.red{background:#fbeeed;color:#934d43;border-color:#ebd2cd}.home-intro{padding:36px 0 24px}.home-intro h1{font-size:2.5rem;max-width:630px;margin-top:14px}.home-intro>p{max-width:640px;color:var(--muted);font-size:1.0625rem}.home-feature{background:linear-gradient(115deg,#edf3fa,#f7f9fc);border:1px solid #d5e2ee;padding:28px;border-radius:10px;margin:26px 0;display:flex;justify-content:space-between;gap:20px;align-items:center}.home-feature p{margin-bottom:0;max-width:650px}.placeholder{border-left:3px solid #cfad6b;padding:1px 0 1px 14px;margin-top:14px}.placeholder p{font-size:.9375rem}.section-space{margin-top:28px}.intake-context{background:#f8fafc;border:1px solid var(--line);border-radius:6px;padding:14px;font-size:.875rem;line-height:1.6}.review-controls{display:grid;grid-template-columns:minmax(250px,2fr) minmax(190px,1fr);gap:20px;max-width:880px;margin-top:20px}.stats{display:flex;align-items:center;gap:30px;border-top:1px solid var(--line);padding-top:18px;margin-top:20px}.stat{display:flex;align-items:baseline;gap:8px}.stat strong{font-size:1.5rem;font-weight:600;letter-spacing:-.04em}.stat span{font-size:.875rem;color:var(--muted)}.stats .stat:last-child{margin-left:auto}.definition{font-size:.875rem;border-left:3px solid #b8cce0;padding-left:14px;margin:19px 0;color:#52687e;line-height:1.55}.definition strong{color:#2a4763}.example-strip{display:flex;gap:7px;flex-wrap:wrap;align-items:center;padding:13px 0 20px}.example-strip>span{font-size:.8125rem;color:#60738a;margin-right:3px}.example-strip button{background:white;font-size:.8125rem;padding:6px 10px;font-weight:500}.table-card{padding:0;overflow:hidden}.filterbar{padding:19px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;border-bottom:1px solid var(--line)}.searchfield{min-width:230px;flex:2}.filterbar label{flex:1;min-width:145px;font-size:.8125rem}.filterbar input,.filterbar select{font-size:.875rem}.filterbar .searchfield{flex:2}.filterbar .needs{display:flex;align-items:center;gap:8px;flex:0 1 auto;min-width:170px;padding:12px 0 3px}.filterbar .needs input{margin:0}.table-summary{padding:14px 20px;display:flex;gap:12px;align-items:center;justify-content:space-between;font-size:.8125rem;color:#5c6d7e;flex-wrap:wrap}.table-scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;table-layout:fixed;text-align:left}thead{background:#f6f8fb;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}th{padding:12px 12px;color:#5b6f84;font-size:.75rem;font-weight:600;vertical-align:middle;line-height:1.4}td{padding:15px 12px;border-bottom:1px solid #e6ebf1;font-size:.875rem;vertical-align:top;line-height:1.4}th:first-child,td:first-child{width:42px;padding-left:18px;padding-right:6px}th:nth-child(2){width:30%}th:nth-child(3){width:16%}th:nth-child(4){width:20%}th:nth-child(5){width:21%}th:last-child{width:110px}tbody tr{cursor:pointer}tbody tr:hover{background:#f8fbff}tbody tr.selected{background:#f1f6fc}.file-title{font-weight:600;color:#294864;overflow-wrap:anywhere;line-height:1.45}.file-meta{font-size:.75rem;color:#748296;margin-top:5px;overflow-wrap:anywhere}.attention-reason{font-size:.75rem;margin-top:7px;color:#826024;line-height:1.4}.subtext{font-size:.75rem;color:#697a8c;margin-top:6px;line-height:1.4}.pagination{padding:15px 20px;display:flex;align-items:center;justify-content:space-between;gap:15px;font-size:.875rem}.pagination select{width:85px;font-size:.875rem;min-height:36px;padding:6px 28px 6px 10px}.selectionbar{padding:12px 20px;background:#f9fafc;border-top:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:.8125rem}.selectionbar .bulk-note{margin-left:auto;color:#647487}.table-bottom-note{font-size:.8125rem;color:#6c7e90;margin:16px 2px}.empty{padding:45px 20px;text-align:center;color:#63788d}.progress{height:6px;background:#e6edf4;border-radius:4px;overflow:hidden;margin:18px 0 10px}.progress span{display:block;background:#6e92b6;height:100%}.accession-card{display:flex;flex-direction:column;align-items:flex-start}.accession-card .card-bottom{margin-top:auto;width:100%;padding-top:18px}.keyvalue{display:grid;grid-template-columns:150px 1fr;gap:9px;font-size:.875rem;margin-top:16px}.keyvalue dt{color:#697b8e}.keyvalue dd{margin:0}.callout{padding:15px 17px;background:#f1f6fc;border:1px solid #d4e1f0;border-radius:6px;font-size:.875rem;line-height:1.6}.callout.amber{background:#fff8ee;border-color:#e9d7b5;color:#755722}.callout.green{background:#f0f7f2;border-color:#cfe3d4;color:#305e43}.callout p:last-child{margin-bottom:0}.notes-list{padding-left:20px;line-height:1.65;font-size:.9375rem}.notes-list li{margin-bottom:7px}.notes-grid .card{box-shadow:none}.step-list{counter-reset:steps;padding:0;list-style:none}.step-list li{display:flex;gap:13px;align-items:flex-start;margin-bottom:14px;font-size:.9375rem;line-height:1.5}.step-list li:before{counter-increment:steps;content:counter(steps);background:#eaf1f8;color:#356086;min-width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:.8125rem;font-weight:600}.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#213d59;color:white;padding:13px 20px;border-radius:8px;box-shadow:var(--shadow);z-index:80;max-width:90vw;font-size:.875rem}.toast:empty{display:none}dialog{border:0;padding:0;color:#233448}dialog::backdrop{background:#102b475c;backdrop-filter:blur(1px)}#reviewDialog{position:fixed;right:0;left:auto;top:0;margin:0;height:100dvh;max-height:100dvh;width:min(690px,95vw);max-width:100vw;border-left:1px solid var(--line);box-shadow:-20px 0 55px #193e6420;overflow:hidden}#reviewDialog[open]{display:flex;flex-direction:column}.panel-top{padding:17px 25px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;flex-shrink:0}.panel-top span{font-size:.8125rem;color:#647c92}.panel-body{padding:26px;overflow-y:auto;flex:1;scroll-behavior:smooth}.panel-body h2{font-size:1.65rem}.full-filename{font-size:.8125rem;color:#637991;overflow-wrap:anywhere;line-height:1.6;margin:7px 0 15px}.panel-section{border-top:1px solid var(--line);padding-top:22px;margin-top:24px}.machine-block{background:#f5f8fc;border:1px solid #dce6f0;border-radius:8px;padding:18px;margin:18px 0}.machine-block p{font-size:.9375rem}.machine-label{color:#577799;font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;margin-bottom:11px;font-weight:650}.evidence-row{display:flex;justify-content:space-between;gap:12px;align-items:center;border:1px solid var(--line);border-radius:6px;background:#fff;padding:12px;margin:12px 0;font-size:.875rem}.coverage{font-size:.8125rem;color:#5d748b;line-height:1.6}.decision-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:17px 0}.panel-body label{margin-top:15px}.panel-body label:first-child{margin-top:0}.panel-footer{padding:15px 25px;border-top:1px solid var(--line);background:#fff;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:12px}.panel-footer .small{font-size:.8125rem;max-width:180px}.error{color:#a13032;font-size:.875rem;line-height:1.45}.history-event{border-left:2px solid #d6e2ed;padding:0 0 19px 14px;font-size:.8125rem;line-height:1.6}.history-event strong{color:#3d5a75}.history-event p{margin:4px 0}.history-event summary{cursor:pointer;color:var(--blue)}#evidenceDialog,#resetDialog{border-radius:10px;max-width:650px;width:90vw;max-height:85vh;padding:28px;box-shadow:var(--shadow)}.excerpt{white-space:pre-wrap;line-height:1.8;background:#f7f9fb;border:1px solid var(--line);border-radius:6px;padding:23px;font-family:Georgia,serif;margin:19px 0}.readonly{background:#f8fafc}.log-row{padding:15px 0;border-top:1px solid var(--line);font-size:.875rem}.export-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}.footnote{font-size:.8125rem;color:#6c7d90;line-height:1.6}.nowrap{white-space:nowrap}@media(min-width:1600px){th:nth-child(2){width:36%}th:nth-child(4){width:19%}th:nth-child(5){width:18%}.content{padding-left:40px;padding-right:40px}}@media(max-width:1150px){.shell{grid-template-columns:190px minmax(0,1fr)}.sidebar{padding:22px 10px}.brand{gap:9px;padding:0 8px}.brand span{font-size:.8rem}.content{padding:22px}.topbar{padding:0 22px}.workflow button{padding:12px}.workflow button.current{display:block}.grid3{grid-template-columns:1fr}.table-scroll table{min-width:850px}.grid2{gap:16px}.example-strip{gap:6px}.stats{gap:18px}.stat{gap:5px}}@media(max-width:750px){.shell{display:block}.sidebar{position:static;width:100%;height:auto;padding:15px;gap:15px;border-right:0;border-bottom:1px solid var(--line)}.brand{padding:0}.brand span{font-size:.9rem}.brand small{display:none}.brand-mark{width:29px;height:32px}.sidebar nav{display:flex;overflow:auto;padding-bottom:4px;gap:4px}.sidebar nav button{white-space:nowrap;padding:9px 11px;font-size:.8125rem}.sidebar nav button svg{display:none}.nav-label,.side-bottom{display:none}.topbar{height:46px;padding:0 16px;font-size:.75rem}.content{padding:20px 16px 35px}.notice{font-size:.75rem;margin-bottom:16px}.workflow{grid-template-columns:1fr 1fr}.workflow button{border-bottom:1px solid var(--line);min-height:49px}.workflow button:nth-child(2){border-right:0}.workflow button:nth-child(3),.workflow button:nth-child(4){border-bottom:0}.workflow button.current{display:flex;gap:4px}.page-head{margin:24px 0 20px;display:block}h1{font-size:1.8rem}.page-head>button{margin-top:15px}.grid2,.grid3,.review-controls{grid-template-columns:1fr}.card{padding:20px}.table-card{padding:0}.stats{align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.stat{display:block}.stat span{display:block;font-size:.75rem}.stats .stat:last-child{margin-left:0}.home-intro{padding:18px 0}.home-intro h1{font-size:2rem}.home-feature{display:block;padding:22px}.home-feature button{margin-top:18px}.filterbar{padding:14px;gap:13px}.filterbar label{min-width:125px}.filterbar .searchfield{flex-basis:100%}.filterbar .needs{flex:1;min-width:160px}.selectionbar{align-items:flex-start}.selectionbar .bulk-note{margin:0;flex-basis:100%}.pagination{flex-wrap:wrap;padding:14px}.panel-top,.panel-footer{padding:14px 17px}.panel-body{padding:20px}.decision-grid{grid-template-columns:1fr;gap:0}#reviewDialog{width:100vw}.panel-footer{align-items:flex-start;flex-wrap:wrap}.panel-footer .small{max-width:none}.keyvalue{grid-template-columns:110px 1fr}.table-summary{padding:14px}.example-strip button{font-size:.75rem}.home-feature h2{font-size:1.2rem}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+
+/* Compact workspace chrome keeps the file list in view. */
+.content{padding-top:20px}.notice{margin-bottom:16px}.page-head{margin:20px 0}.workflow button{padding-top:10px;padding-bottom:10px;min-height:44px}.review-controls{margin-top:13px}.stats{padding-top:12px;margin-top:14px}.definition{margin:14px 0}.example-strip{padding:4px 0 14px}.review-controls+ p{font-size:.875rem}.badge{font-size:.875rem}.filterbar label{min-width:160px}.filterbar .searchfield{min-width:240px}.filterbar{gap:10px;padding:15px}.file-meta{font-size:.8125rem}.attention-reason{font-size:.8125rem}.subtext{font-size:.8125rem}
+@media(max-width:750px){.filterbar label{min-width:135px}.filterbar .searchfield{min-width:100%}.content{padding-top:16px}.badge{font-size:.8125rem}}
+
+body:has(#reviewDialog[open]){overflow:hidden}
+@media(max-width:750px){#reviewDialog{left:0;right:0;width:auto;max-width:none}.panel-top{display:block}.panel-top>span{display:block;margin-bottom:9px}.panel-top>.flex{justify-content:flex-end;flex-wrap:nowrap;gap:7px}.panel-top{padding:10px 17px}.panel-footer{padding:12px 17px}}
+/* Content review dashboard */
+:root{--ink:#203f49;--teal:#176159;--teal-dark:#164d48;--border:#d6dfdd;--soft:#f4f7f5;--sub:#50646a}
+.workflow + .dash-head{margin-top:24px}
+.dash-head{display:flex;align-items:center;justify-content:space-between;gap:22px;margin:2px 0 17px}
+.dash-head h1{font:500 clamp(2.3rem,3.65vw,3.65rem)/1.05 Georgia,'Times New Roman',serif;letter-spacing:-.05em;margin:0 0 8px;color:#173d3f}
+.dash-head p{color:var(--sub);font-size:1rem;margin:0}
+.reviewer-setting{position:relative;flex:none}
+.reviewer-setting summary{display:flex;gap:8px;align-items:center;cursor:pointer;border:1px solid var(--border);background:#fff;padding:9px 13px;border-radius:7px;color:#31554f;font-size:.9rem;font-weight:600}
+.reviewer-setting summary:after{content:'▾';margin-left:4px}
+.reviewer-setting>div{position:absolute;z-index:5;right:0;top:calc(100% + 6px);width:min(270px,75vw);background:#fff;border:1px solid var(--border);box-shadow:0 6px 16px #16373519;padding:14px;border-radius:6px}
+.accession-strip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:19px}
+.collection-glyph{display:flex;color:#4f706c}
+.accession-strip label{font-size:.88rem;color:var(--sub);font-weight:500}
+.accession-strip select{background-color:white;color:#1d4543;padding:7px 32px 7px 12px;min-height:38px;width:auto;max-width:100%;font-weight:650;border-color:#bbcfc6;font-size:.93rem}
+.acc-code{color:var(--sub);font-size:.83rem;margin-left:3px;letter-spacing:.015em}
+.metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:23px}
+.metric{--accent:#315b61;--tint:#eaf1f1;display:flex;align-items:flex-start;flex-direction:column;text-align:left;border:1px solid var(--border);background:#fff;border-radius:10px;padding:17px 15px 14px;box-shadow:0 1px 3px #142d2905;transition:border-color .12s,background .12s;min-width:0}
+.metric:hover:not(:disabled){border-color:var(--accent);background:#fff}
+.metric-top{display:flex;align-items:center;justify-content:space-between;flex-direction:row-reverse;width:100%;gap:6px;margin-bottom:10px}
+.metric-glyph{color:var(--accent);background:var(--tint);border-radius:8px;width:33px;height:33px;display:grid;place-items:center}
+.metric-glyph .icon{width:18px;height:18px}
+.metric-number{font:500 clamp(2rem,2.7vw,2.9rem)/1 Georgia,serif;color:var(--ink);font-variant-numeric:lining-nums tabular-nums;letter-spacing:-.05em}
+.metric strong{color:#264449;line-height:1.25;font-size:1rem}
+.metric-hint{margin-top:4px;color:var(--sub);font-size:.815rem;line-height:1.36;font-weight:400}
+.m-high{--accent:#1b6755;--tint:#e0f0e5}.m-sensitive{--accent:#91541a;--tint:#f8eddb}.m-unknown{--accent:#635984;--tint:#edeaf5}.m-attention{--accent:#944b35;--tint:#faebe4}
+.chart-area{display:grid;grid-template-columns:minmax(0,1fr) minmax(215px,24%);gap:16px;align-items:start}
+.main-plot,.view-menu,.detail-card{background:white;border:1px solid var(--border);border-radius:12px;box-shadow:0 2px 4px #1c403c06}
+.main-plot,.detail-card{padding:clamp(16px,2vw,29px)}
+.chart-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.chart-heading h2,.view-menu h2{font:500 clamp(1.45rem,1.8vw,1.95rem)/1.17 Georgia,serif;color:#193e40;letter-spacing:-.035em;margin:0}
+.chart-heading h2:focus{outline:none}
+.chart-heading h2:focus-visible{text-decoration:underline;text-decoration-color:#95b6ab;text-underline-offset:5px}
+.scope-tag{white-space:nowrap;display:inline-block;background:#f1f5f2;color:#3e5b51;border:1px solid #dde6df;padding:4px 8px;border-radius:5px;font-size:.8rem;font-weight:600}
+.chart-description,.subcopy{font-size:.95rem;color:var(--sub);line-height:1.5;margin:10px 0 13px}
+.chart-description strong{color:#274c43}
+.intake-priorities{font-size:.875rem;color:#365c51;margin:0 0 12px}
+.intake-priorities summary,.extra-tools summary,.selection-tools summary,.orientation summary{cursor:pointer;font-weight:600}
+.intake-priorities p{margin:7px 0 0;color:var(--sub)}
+.chart-rows{display:grid;gap:1px;margin:12px 0 9px}
+.chart-row{display:grid;grid-template-columns:minmax(112px,30%) minmax(0,1fr) 74px;gap:14px;align-items:center;width:100%;min-height:41px;padding:7px 5px;border:1px solid transparent;background:transparent;border-radius:5px;color:#25443f;text-align:left;position:relative;font-size:.94rem}
+.chart-row:hover:not(:disabled),.chart-row.picked{background:#eef6f1;border-color:#c4d9ce}
+.row-label{font-weight:600;line-height:1.3}
+.bar-track{width:100%;height:13px;background:#eff3f1;border-radius:3px;display:block;overflow:hidden}
+.bar-track i{display:block;height:100%;border-radius:3px;background:#398373;min-width:0}
+.ordinal.o0 .bar-track i{background:#246e5d}.ordinal.o1 .bar-track i{background:#599481}.ordinal.o2 .bar-track i{background:#8eb4a6}.ordinal.o3 .bar-track i{background:#a5b5b1}.ordinal.o4 .bar-track i{background:repeating-linear-gradient(125deg,#a19bb2 0,#a19bb2 3px,#dcd9e5 3px,#dcd9e5 6px)}
+.bar-value{text-align:right;color:#1a4840;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar-value small{font-weight:500;color:#536a65;font-size:.82rem;display:inline-block;min-width:33px}
+.row-tip{display:none;position:absolute;right:70px;bottom:75%;background:#173f3b;color:white;padding:6px 9px;border-radius:5px;font-size:.8rem;z-index:2;box-shadow:0 2px 6px #132c2a22}
+@media(hover:hover){.chart-row:hover:not(:disabled):not(.no-tip) .row-tip{display:block}}
+.chart-row:focus-visible:not(.no-tip) .row-tip{display:block}
+.chart-row:disabled{opacity:1;cursor:default}
+.chart-row.is-zero .row-label{color:#606e6a}
+.chart-caption{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-top:1px solid #e1e8e5;padding-top:12px;margin:10px 0 0;font-size:.82rem;color:var(--sub);line-height:1.4}
+.chart-caption button,.crumbline button{background:transparent;color:var(--teal-dark);border:0;padding:4px 0;font-size:.86rem;text-decoration:underline;text-underline-offset:3px}
+.chart-caption button:hover,.crumbline button:hover{background:transparent;color:#012d27}
+.view-menu{padding:19px 12px 13px}
+.view-menu h2{font-size:1.24rem;margin:0 5px 13px}
+.view-button{display:flex;align-items:center;gap:9px;width:100%;border:1px solid transparent;text-align:left;background:transparent;color:#38534f;font-size:.9rem;min-height:39px;padding:8px;border-radius:5px;font-weight:500;line-height:1.3}
+.view-button .icon{width:17px;height:17px;color:#4f756c}
+.view-button:hover:not(:disabled),.view-button.on{background:#e7f1eb;color:#194c3f;border-color:#d4e5da}
+.view-button.on{box-shadow:inset 3px 0 #35795d;font-weight:650}
+.view-button:last-child{margin-top:8px;border-top:1px solid var(--border);border-radius:0 0 5px 5px;padding-top:12px}
+.detail-card{margin-top:17px}
+.crumbline{display:flex;align-items:center;flex-wrap:wrap;gap:7px;color:#476359;font-size:.86rem;margin-bottom:10px}
+.facet-choices{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:15px 0 20px}
+.facet-choices button{font-size:.9rem;color:#3b5b50;background:#fff;border-color:#cfdcd4;padding:7px 10px}
+.facet-choices button[aria-pressed=true]{background:#215c50;border-color:#215c50;color:#fff}
+.facet-heading,.bench-subtitle{font-size:1.03rem;color:#304f48;margin:13px 0 2px}
+.subcopy{font-size:.88rem;margin:5px 0 10px}
+.bench-subtitle{margin-top:22px}
+.benchmark-bar{grid-template-columns:minmax(130px,34%) minmax(0,1fr) 80px}
+.bench-examples>div{padding:13px 0;border-top:1px solid #e3eae5;display:flex;gap:9px 18px;flex-wrap:wrap;font-size:.9rem;color:var(--sub)}
+.bench-examples strong{color:var(--ink);width:100%}
+.file-tools{margin-top:16px;display:flex;align-items:flex-end;gap:13px;flex-wrap:wrap}
+.file-tools>label{min-width:min(320px,100%);color:#435c54;flex:1}
+.extra-tools{flex-basis:100%;color:#365b4f;font-size:.9rem}
+.file-filter-grid{background:#f6f9f7;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));padding:15px;margin-top:8px;border-radius:7px;align-items:end}
+.check-inline{display:flex;align-items:center;gap:8px}
+.check-inline input{margin:0}
+.file-count{font-size:.87rem;color:var(--sub);margin:15px 0 5px}
+.record{display:flex;align-items:flex-start;gap:13px;border-top:1px solid #e2e9e5;padding:15px 0}
+.record>input{margin-top:5px}
+.record-info{flex:1;min-width:0}
+.record-name{display:block;text-align:left;background:none;color:#23584c;padding:0;border:none;font-size:1rem;overflow-wrap:anywhere}
+.record-name:hover:not(:disabled){background:none;color:#143d31;text-decoration:underline}
+.record-meta{display:block;font-size:.83rem;color:#546a62;overflow-wrap:anywhere;margin-top:4px}
+.record-labels{display:flex;flex-wrap:wrap;gap:4px 12px;color:#4e655c;font-size:.84rem;margin-top:7px}
+.record-note{font-size:.86rem;color:#765635;margin:5px 0 0}
+.record-citation,.match-quote q{color:#37584c;font-size:.92rem;display:block;line-height:1.45;margin-top:5px}
+.selection-tools,.orientation{margin-top:15px;color:#425e53;font-size:.88rem}
+.selection-tools .flex,.orientation .workflow{margin-top:14px}
+.orientation{padding:4px 0}
+.match-quote{border-left:3px solid #8eb8a9;padding:0 0 0 11px;margin:12px 0;color:#254d41}
+.match-quote strong{font-size:.92rem}
+details summary:focus-visible{outline:3px solid #ad6b11;outline-offset:3px}
+.main-plot h2,.detail-card h2{scroll-margin-top:18px}
+@media(min-width:1600px){.chart-row{min-height:46px}.metrics{gap:15px}.view-button{min-height:46px}}
+@media(max-width:1150px){.chart-area{grid-template-columns:minmax(0,1fr) 203px}.metric{padding:13px 11px}.metrics{gap:8px}.metric-glyph{width:26px;height:26px}.chart-heading{flex-wrap:wrap;gap:6px}.chart-row{grid-template-columns:minmax(115px,31%) 1fr 68px;gap:8px}.view-menu{padding:16px 9px}.acc-code{font-size:.8rem}}
+@media(max-width:980px){.chart-area{grid-template-columns:1fr}.view-menu{padding:15px}.view-menu>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}.view-button:last-child{margin:0;padding:8px;border:1px solid transparent;border-radius:5px}.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.metric-top{margin-bottom:7px}.chart-row{min-height:43px}.view-menu h2{margin:0 3px 8px}}
+@media(max-width:750px){.chart-heading h2{font-size:1.5rem}.record{flex-wrap:wrap;gap:9px}.open-record{margin-left:26px}.reviewer-setting summary{padding:7px 10px}.accession-strip{gap:6px}.orientation .workflow{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:520px){.dash-head{align-items:flex-start;gap:8px}.dash-head h1{font-size:2.35rem}.dash-head p{font-size:.94rem}.metric{padding:11px 9px}.metric strong{font-size:.91rem}.metric-hint{font-size:.8rem}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric:last-child{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr;column-gap:12px;align-items:center}.metric:last-child .metric-top{grid-row:span 2;gap:8px;margin:0;flex-direction:row}.metric:last-child .metric-hint{margin-top:1px}.chart-row,.benchmark-bar{grid-template-columns:minmax(96px,40%) 1fr 60px;gap:6px;font-size:.875rem}.bar-value small{font-size:.76rem;min-width:27px}.view-menu>div{grid-template-columns:repeat(2,minmax(0,1fr))}.accession-strip select{flex-basis:100%}.acc-code{margin:3px 0}.row-tip{right:7px}.chart-area{gap:11px}.dash-head p{margin-right:-36px}.facet-choices button{font-size:.83rem}.reviewer-setting summary span{display:none}.reviewer-setting summary:after{display:none}.bench-examples>div{display:grid;gap:4px}.pagination{padding:12px 0;flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+
+.metrics{margin-bottom:6px}.overlap-note{font-size:.83rem;margin:0 0 17px;color:var(--sub)}
+.pair-outcome{font-weight:650;color:#35594d}
+
+.scale-note{display:flex;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;font-size:.8rem;color:#52685e;margin:4px 5px 10px}
+@media(max-width:520px){.reviewer-setting summary span{display:inline;font-size:.85rem}.dash-head p{margin-right:0}.reviewer-setting summary{gap:4px;padding:6px}}
+/* Share the Content review palette with navigation, form controls and review dialogs. */
+:root{--blue:#205d53;--navy:#173e40;--muted:#526860;--line:#d2dfd9;--pale:#e9f3ed;--shadow:0 12px 32px #173d3717;color:#203f42;background:#f5f7f6}
+body{background:#f5f7f6;color:#203f42}
+h1,h2,h3{color:#203f42}
+button{color:#244f46;border-color:#becec5}
+button:hover:not(:disabled){background:#eef6f1;border-color:#88a799}
+button.primary{background:#205e53;border-color:#205e53;color:white}
+button.primary:hover:not(:disabled){background:#164c42;border-color:#164c42}
+input,textarea,select{color:#203e3d;border-color:#bdcdc4}
+input[type=checkbox]{accent-color:#246b59}
+button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #a66b19;outline-offset:3px}
+input:disabled,textarea:disabled,select:disabled{background-color:#eff3f0;color:#53675d;opacity:1}
+.sidebar{background:#183e41;color:#f5fbf9;border:0}
+.brand{color:#fff}.brand small,.nav-label,.side-bottom p{color:#bad2cd}.brand-mark{background:#285254;color:#fff;border:1px solid #638182}.side-bottom{border-color:#456466}.side-bottom button{color:#d8ebe6}.side-bottom button:hover:not(:disabled){background:#295155}
+.sidebar nav button{color:#e3eeea}.sidebar nav button.active{background:#d2e8df;color:#123e39}.sidebar nav button:hover:not(:disabled){color:white;background:#295354}
+.prototype-tag,.badge.blue,.callout,.intake-context,.machine-block,.badge.green{background:#eaf3ed;color:#2d584e;border-color:#ccdfd4}
+.workflow button.current{background:#e5f0e9;color:#1e584b;box-shadow:inset 0 -3px #357958}
+.workflow button{color:#4a6257;border-color:#d2dfd7}
+.eyebrow,.machine-label,.footnote,.subtext,.file-meta,.panel-top span,.full-filename,.review-controls label{color:#526d61}
+.coverage,.selectionbar{background:#edf4ed;color:#35574a}
+.progress{background:#e5eee8}.progress span{background:#4b8874}
+.topbar{border-color:#d6dfda}
+.step-list li:before{color:#315f4e;background:#e4efe7}
+.badge.purple{background:#efedf5;color:#5f537a}
+#reviewDialog,#evidenceDialog,#resetDialog{color:#203f42}
+.panel-footer{border-color:#d2dfd7}dialog::backdrop{background:#153b3a66}
+.doc-head,.doc-footer{display:none}
+body.document-view{background:#fff}.document-view .shell{display:flex;flex-direction:column;min-height:100vh}.document-view .shell>.sidebar,.document-view .topbar{display:none}
+.document-view .main{flex:1;display:flex;flex-direction:column;background:white}.document-view .content{padding:0 0 36px;margin:0 auto;width:min(100% - clamp(36px,4.8vw,84px),1600px);max-width:1600px}
+.document-view .doc-head{display:block}
+.doc-head>.ref-brand,.doc-nav-inner,.doc-footer-inner{width:min(100% - clamp(36px,4.8vw,84px),1600px);margin:0 auto}
+.ref-brand{display:flex;justify-content:space-between;gap:22px;align-items:center;padding:27px 0 25px}
+.ref-brand p{margin:0;color:#3f5d58;font-size:.78rem;letter-spacing:.035em;text-transform:uppercase;font-weight:650}
+.ref-brand strong{display:block;color:#1c393a;font-size:clamp(1.23rem,1.65vw,1.62rem);line-height:1.25;letter-spacing:-.03em;margin-top:6px}
+.ref-brand .review-date{flex:0 0 min(24%,340px);color:#4e6860;font-size:.85rem;line-height:1.5}.review-date b{display:block;font-size:.87rem}
+.doc-nav{background:#f0f4f1}
+.doc-nav-inner{display:flex;gap:5px;padding:12px 0;flex-wrap:wrap}
+.doc-nav button{white-space:nowrap;border:1px solid transparent;border-radius:5px;background:transparent;color:#354e45;font-size:.88rem;padding:10px 13px;font-weight:500;min-height:41px}
+.doc-nav button.active{background:#205e53;color:#fff;font-weight:650}.doc-nav button.active:hover{background:#1c5048}
+.doc-nav button[data-route=export]{border-color:#b6c9bf}
+.document-view .notice{margin:24px 0 22px;background:#f5eddd;color:#714d1b;padding:12px 17px;font-size:.875rem;line-height:1.4}
+.document-view .doc-footer{display:block;border-top:1px solid #cad8cf;background:#fff}.doc-footer-inner{display:flex;align-items:center;justify-content:flex-end;padding:14px 0;gap:18px}
+.doc-footer button{font-size:.84rem}
+.about-block{background:#e6f0ea;border-radius:6px;padding:clamp(23px,2.85vw,44px);color:#2c4740}
+.about-block h1{font-size:clamp(2rem,2.9vw,2.7rem);letter-spacing:-.045em;margin:0 0 17px;font-weight:720}
+.about-block h2{font-size:clamp(1.36rem,1.75vw,1.72rem);letter-spacing:-.03em;margin:21px 0 10px}
+.about-block p,.about-block ul{font-size:1.02rem;line-height:1.5;margin:0 0 13px}
+.about-block ul{padding-left:1.35em;list-style:disc}
+.about-block li+li{margin-top:2px}.about-block li::marker{color:#426456}
+.home-actions{display:grid;gap:10px;max-width:244px;margin-top:18px}.home-actions button,.file-buttons button,.ref-form-actions button,.form-rail button,.doc-footer button{min-height:42px;border-radius:4px}
+.ref-page-title{display:flex;justify-content:space-between;align-items:flex-start;gap:15px;margin:19px 0 23px}
+.ref-page-title h1{font-size:clamp(1.8rem,2.25vw,2.25rem);font-weight:700;letter-spacing:-.04em;margin:0}
+.ref-page-title p{font-size:.96rem;margin:5px 0 0;color:var(--muted)}
+.form-state{min-width:148px;background:#e8efea;color:#365247;padding:7px 12px;border-radius:4px;font-size:.81rem;font-weight:630;text-align:left}
+.intake-layout{display:grid;grid-template-columns:minmax(0,3.23fr) minmax(220px,1fr);gap:clamp(17px,1.65vw,28px);align-items:start}
+#intake-form{min-width:0}.intake-sheet,.usage-box,.example-box{border:1px solid #c0d1c7;border-radius:6px;padding:clamp(17px,1.6vw,26px);background:#fff}
+.intake-sheet+.intake-sheet{margin-top:18px}
+.sheet-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:9px 11px;margin:0 0 20px}
+.intake-sheet h2,.form-rail h2{font-size:clamp(1.04rem,1.24vw,1.25rem);letter-spacing:-.028em;line-height:1.3;margin:0}
+.sheet-head p{font-size:.78rem;color:#805317;background:#fbf1de;padding:5px 6px;margin:0;line-height:1.5}
+.fields-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:19px 18px}
+.ref-field{min-width:0;margin:0}.intake-sheet>.ref-field+.ref-field{margin-top:18px}
+.ref-field.wide{grid-column:1/-1}.ref-field.half{width:calc(50% - 8px)}
+.ref-field>label,.ref-field>legend,.ref-field h3{font-size:.9rem;font-weight:650;line-height:1.4;margin:0 0 6px;padding:0;color:#213f37}
+.ref-field .field-help,.form-rail p,.intake-entry p,.manifest,.simulation-foot,.field-help{font-size:.85rem;color:#4b655b;line-height:1.55}
+.field-help{margin:3px 0 7px}.field-help:empty{display:none}
+.ref-field input:not([type=checkbox]):not([type=file]),.ref-field textarea,.ref-field select{border-radius:4px;font-size:.94rem;padding:10px 12px;min-height:42px;width:100%}
+.ref-field textarea{min-height:88px;resize:vertical}
+.ref-field input::placeholder,.ref-field textarea::placeholder{color:#596e63}
+.ref-field .ref-flags,.file-buttons{display:flex;align-items:center;flex-wrap:wrap;gap:8px 15px}
+.ref-flags{margin-top:7px}
+.ref-check{display:inline-flex;gap:6px;align-items:center;color:#476054;font-size:.84rem;line-height:1.35;font-weight:450;cursor:pointer}
+.ref-check input[type=checkbox]{margin:0;width:15px;height:15px;min-height:0}.ref-check:has(input:disabled){cursor:default}
+.years{border:0;padding:0;min-inline-size:0}
+.year-pair{display:flex;align-items:center;border:1px solid #bdcdc4;border-radius:4px;overflow:hidden}
+.year-pair label{display:flex;flex:1;min-width:0;align-items:center;padding:0 9px;gap:6px;color:#577061;font-size:.82rem;font-weight:500}
+.year-pair label+label{border-left:1px solid #d1dfd6}
+.year-pair label>span{white-space:nowrap}.ref-field .year-pair input{border:0;margin:0;padding:10px 0;min-width:0;flex:1}
+.year-pair:focus-within{outline:2px solid #578a73}.year-pair input:focus-visible{outline-offset:-3px}
+.files-field{margin-top:24px}.files-field h3{margin-bottom:12px}.file-buttons{margin-top:10px;gap:9px}
+.file-buttons button,.ref-form-actions button,.form-rail button{font-size:.86rem;padding:9px 13px}
+button[data-pick]{border-color:#5a8b77}
+input[hidden]{display:none!important}.manifest p,.manifest details{margin:12px 0 0}.manifest ul{overflow-wrap:anywhere}
+.form-rail{display:grid;gap:16px}.usage-box{background:#e5f0e9;border-color:#bdd6c7}.form-rail h2{margin-bottom:15px}.form-rail p{font-size:.91rem;margin:0 0 15px}
+.form-rail .required-note{padding-top:15px;border-top:1px solid #bfd0c5;margin-bottom:0}
+.ref-form-actions{display:flex;gap:10px;margin-top:17px}.simulation-foot{margin:15px 0 0}
+.form-errors{background:#fff5ec;border:1px solid #dcb89e;border-radius:5px;padding:14px 17px;margin:0 0 14px;color:#743e25}
+.form-errors ul{margin-bottom:0;padding-left:20px}.form-errors button{text-align:left;background:transparent;border:none;padding:2px 0;color:#713b24;font-weight:500;text-decoration:underline}
+.ref-field [aria-invalid=true]{border-color:#a34a2e!important}
+.intake-entry{display:flex;align-items:center;justify-content:space-between;gap:17px;padding:14px 0;border-bottom:1px solid #d9e4dc}
+.intake-entry:last-child{border:0}.intake-entry h3{margin:0 0 4px}.intake-entry p{margin:0}
+.submission-list{margin:0 0 20px}
+@media(max-width:1020px){.sheet-head{align-items:flex-start}.ref-brand{padding:22px 0}.doc-nav button{padding:8px 10px}.intake-layout{grid-template-columns:minmax(0,3fr) minmax(200px,1fr)}}
+@media(max-width:760px){.intake-layout{display:flex;flex-direction:column}.intake-layout form,.form-rail{width:100%}.form-rail{grid-template-columns:1fr 1fr}.ref-brand .review-date{flex:0 0 auto}.doc-nav-inner{gap:3px;flex-wrap:wrap}.doc-nav button{font-size:.84rem;min-height:36px}.year-pair label{display:block;padding:4px 8px 0}.ref-field .year-pair input{padding:4px 0;min-height:32px}.form-state{min-width:0}}
+@media(max-width:530px){.ref-brand{align-items:flex-start;gap:8px}.review-date{font-size:.74rem!important}.ref-brand strong{font-size:1.15rem}.ref-brand p{font-size:.7rem}.fields-two,.form-rail{grid-template-columns:1fr}.ref-field.half{width:100%}.ref-page-title{flex-wrap:wrap}.intake-entry{align-items:flex-start;flex-direction:column}.home-actions{max-width:100%}.year-pair label{display:flex}.doc-footer-inner{flex-wrap:wrap}.doc-nav-inner{row-gap:3px}}
+.document-view .doc-footer{margin-top:auto}
+.completed-section{margin-top:32px;padding-top:24px;border-top:1px solid var(--line)}
+.completed-section>h2{font-size:1.5rem;margin:0 0 6px;scroll-margin-top:20px}
+.completed-section>p{margin:0 0 16px}
+.completed-section>p.footnote{margin-top:16px}
+
+</style></head>
+<body class="document-view"><a href="#mainContent" class="skip">Skip to content</a><div class="shell"><div class="main"><header class="doc-head"><div class="ref-brand"><div><p>University Archives · Proposed V4</p><strong>Archives Accession Workbench</strong></div><div class="review-date"><b>Design review</b>November 20, 2026</div></div><div class="doc-nav"><nav id="doc-nav" class="doc-nav-inner" aria-label="Workbench navigation"></nav></div></header><main id="mainContent" class="content" tabindex="-1"></main><footer class="doc-footer"><div class="doc-footer-inner"><button data-intake-action="download">Download preview bundle</button></div></footer></div></div><div id="toast" class="toast" role="status" aria-live="polite"></div><dialog id="reviewDialog" aria-labelledby="panelTitle"></dialog><dialog id="evidenceDialog" aria-labelledby="evidenceTitle"></dialog>
+<script>
+'use strict';
+const KEY='archives-workbench-proposal-v1';
+const RELEVANCE=['High','Moderate','Low','Not relevant','Unable to assess'];
+const RETENTION=['Undecided','Retain','Exclude candidate','Further appraisal needed'];
+const ACCESS=['Undecided','Access permitted','Restricted','Further access review needed'];
+const icons={home:'M3 10 12 3l9 7M5 9v12h14V9M9 21v-8h6v8',intake:'M5 4h14v17H5zM9 2h6v4H9zM8 10h8M8 14h8M8 18h5',processing:'M4 5h16v14H4zM8 9h8M8 13h5M17 16h.01',review:'M4 3h12l4 4v14H4zM8 11h8M8 15h5M15 3v5h5',export:'M12 3v12M8 11l4 4 4-4M4 15v6h16v-6',completed:'M4 7h16v14H4zM3 3h18v4H3zM8 13l3 3 5-5',notes:'M4 4h16v16H4zM8 8h8M8 12h8M8 16h5'};
+icons.drafts=icons.intake;
+const routes={home:'Home',intake:'Create a new intake',drafts:'Saved Draft Intakes',processing:'Submitted Intakes',review:'Content review',export:'Export review results'};
+const svg=n=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[n]}"/></svg>`;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone=o=>JSON.parse(JSON.stringify(o));
+function seed(){
+ const accessions=[{id:'A',code:'DEMO-2026-014',name:'Campus Planning Committee records',dates:'1998–2006',priorities:'Campus development, committee governance, and student participation in planning.',restriction:'Personnel-related records require access review before release.',restrictionSource:'Sample intake · Restrictions and known concerns',exports:[]},{id:'B',code:'DEMO-2026-021',name:'Student Arts Council records',dates:'2009–2012',priorities:'Student-led arts programming, campus exhibitions, and organizational history.',restriction:'No restrictions recorded at intake. This is not access clearance.',restrictionSource:'Sample intake · Restrictions and known concerns',exports:[]},{id:'C',code:'DEMO-2026-028',name:'Campus Garden open-day records',dates:'2018',priorities:'University outreach, community events, and campus gardens.',restriction:'No restrictions recorded at intake. This is not access clearance.',restrictionSource:'Sample intake · Restrictions and known concerns',exports:[]}];
+ const specs=[
+ ['Committee meeting minutes','committee_minutes_2001-04-18.pdf','PDF','High','none',4,4,'The committee discussed library access, pedestrian routes, and student representation.','The minutes directly document committee governance and campus development.','Minutes of the Campus Planning Committee — April 18, 2001\n\nMembers discussed an accessible pedestrian route between the library and student center. Two student representatives will join the working group. The committee agreed to review the proposed route at its May meeting.','ordinary'],
+ ['Facilities survey, incomplete scan','facilities_survey_appendix_2003.pdf','PDF','Unable to assess','unassessed',1,8,'Only a cover page could be read; the contents of the survey are unavailable.','The available cover page does not provide enough evidence to judge relevance.','Facilities Survey — Appendix\nPrepared for the Campus Planning Committee, 2003.\n\n[Only this cover page is available in the sample. Pages 2–8 could not be read.]','insufficient'],
+ ['Staff space-allocation discussion','staff_space_allocation_2002-11-06.eml','EML','High','potential',1,1,'A message about staff office allocations includes personal circumstances.','The discussion relates directly to campus space planning, despite its potential sensitivity.','From: coordinator@example.invalid\nSubject: Space allocation discussion\n\nThe planning group should account for a staff member’s medical accommodation when allocating offices. Please keep the personal circumstances within the review group.\n\n[All people and circumstances are fictional.]','sensitive'],
+ ['Campus access working-group report','campus_access_working_group_report_2004.pdf','PDF','High','known',6,6,'A working-group report describes proposals for campus access and student consultation.','The report directly supports the stated priorities for campus development and student participation.','Campus Access Working Group — Report, 2004\n\nStudent representatives reviewed the library entrance proposals. The working group recommends a follow-up consultation before the next phase of campus planning.','changed']
+ ];
+ const titles=['Landscape consultation notes','Library entrance alternatives','Annual committee summary','Building-use schedule','Student consultation responses','Campus circulation map','Office supply invoice','Grounds maintenance photograph','Planning seminar agenda','Accessibility discussion notes','Facilities inspection summary','Travel reimbursement form','Working-group membership list','Campus improvement proposal','Draft meeting agenda','Parking allocation worksheet','Public consultation flyer','Library extension sketch','Committee correspondence','Budget planning summary','Site visit notes','Student center options','Consultation mailing list'];
+ const types=['PDF','DOCX','TXT','CSV','EML','JPG'];
+ const files=[];
+ function make(a,index,title,filename,type,relevance,concern,covered,total,description,explanation,excerpt,example=''){
+  return {id:a+'-'+String(index).padStart(2,'0'),accession:a,title,filename,type,relevance,concern,covered,total,unit:type==='EML'?'message':type==='JPG'?'image':'pages',description,explanation,excerpt,example,assessmentVersion:1,sourceVersion:1,machineHistory:[],review:null,draft:null,history:[]};
+ }
+ specs.forEach((s,i)=>files.push(make('A',i+1,...s)));
+ titles.forEach((title,i)=>{const t=types[i%types.length],r=RELEVANCE[i%5],un=r==='Unable to assess';files.push(make('A',i+5,title,title.toLowerCase().replace(/[^a-z0-9]+/g,'_')+'_2005.'+t.toLowerCase(),t,r,un?'unassessed':i%7===0?'potential':i%4===0?'known':'none',un?0:2,2,un?'The sample content could not be examined.':`A ${t} record concerning ${title.toLowerCase()} within the Campus Planning Committee records.`,un?'No usable evidence is available; relevance cannot be assessed.':r==='Not relevant'?'The examined sample concerns a routine transaction outside the stated collecting priorities.':r==='Low'?'The available text provides limited connection to the stated collecting priorities.':`The examined content ${r==='High'?'directly':'partly'} relates to campus planning and committee activity.`,un?'[No readable content available.]':`${title} — Sample record, 2005\n\n${r==='Not relevant'?'Routine purchase: office paper and envelopes.':r==='Low'?'Routine administrative arrangements and schedule details for a staff visit.':'The committee discussed campus facilities and gathered comments from student representatives.'}\n\n${i%7===0?'The sample includes personal contact details that may warrant access review.':''}`));});
+ ['Exhibition planning minutes','Arts festival program','Student exhibition photograph','Council budget worksheet','Workshop planning notes','Gallery booking email','Event feedback summary','Visiting artist schedule','Council meeting agenda','Membership correspondence','Publicity poster','Year-end activity report'].forEach((title,i)=>{const t=types[i%6],c=i===9?'potential':'none';files.push(make('B',i+1,title,title.toLowerCase().replace(/[^a-z0-9]+/g,'_')+'_2011.'+t.toLowerCase(),t,i%3===0?'High':'Moderate',c,1,1,`A sample record documenting ${title.toLowerCase()} for the Student Arts Council.`,'The record provides evidence of student-led arts programming.',`${title} — Student Arts Council\n\nThe council planned a campus exhibition and a series of student-led workshops. The event will include work by student artists.${c==='potential'?' The message includes fictional personal contact information.':''}`));});
+ ['Open-day program','Garden volunteer guide','Outreach event summary'].forEach((title,i)=>files.push(make('C',i+1,title,title.toLowerCase().replaceAll(' ','_')+'_2018.pdf','PDF','High','none',2,2,`A public-facing ${title.toLowerCase()} from a campus garden outreach event.`,'The record directly documents university outreach and campus garden activities.',`${title} — Campus Garden Open Day, 2018\n\nThe event welcomes students and neighbors to garden tours and demonstrations. The program documents university outreach activities.`)));
+ function preset(f,retention,access,reason,description){f.review={description:description||f.description,retention,access,reason,reviewer:'Sample archivist',assessmentVersion:1,sourceVersion:1,savedAt:'2026-11-17T15:30:00.000Z'};f.history.push({type:'Review saved',at:f.review.savedAt,review:clone(f.review)});}
+ preset(files[2],'Retain','Further access review needed','Keep the planning record; personal circumstances need a separate access decision.','Space-allocation correspondence documenting a planning decision.');
+ preset(files[3],'Retain','Restricted','Planning report retained; apply the restriction recorded at intake.','Campus access report reviewed for committee history and student consultation.');
+ files.filter(f=>f.accession==='C').forEach(f=>preset(f,'Retain','Access permitted','Sample review found the public event information appropriate for retention and access.'));
+ return {schema:1,reviewer:'',accessions,files};
+}
+let persistent=true,state;
+try{let data=JSON.parse(localStorage.getItem(KEY)||'null');state=data?.schema===1?data:seed();localStorage.setItem(KEY,JSON.stringify(state));}catch{state=seed();persistent=false;}
+let page='home',acc='A',exportAcc='C',filters={search:'',type:'',relevance:'',concern:'',status:'',attention:false,sort:'original'},pageNum=1,pageSize=8,selection=new Set(),openId=null,panelIds=[],listScroll=0,listX=0,lastFocus=null,toastTimer;
+const $=s=>document.querySelector(s);const getFile=id=>state.files.find(f=>f.id===id);const getAcc=id=>state.accessions.find(a=>a.id===id);const accFiles=id=>state.files.filter(f=>f.accession===id);
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch{persistent=false;toast('Browser storage unavailable. Changes last only while this page is open.');}}
+function changed(f){return !!f.review&&f.review.assessmentVersion!==f.assessmentVersion;}
+function resolved(f){return !!f.review&&!changed(f)&&['Retain','Exclude candidate'].includes(f.review.retention)&&['Access permitted','Restricted'].includes(f.review.access);}
+function completed(a){return a.exports.some(e=>e.outcome==='succeeded')&&accFiles(a.id).every(f=>resolved(f)&&!f.draft);}
+function status(f){if(changed(f))return 'Reconfirmation needed';if(!f.review)return 'Not reviewed';if(!['Retain','Exclude candidate'].includes(f.review.retention))return 'Review saved · appraisal unresolved';if(!['Access permitted','Restricted'].includes(f.review.access))return 'Review saved · access unresolved';return 'Decisions recorded';}
+function reasons(f){let r=[];if(f.relevance==='Unable to assess')r.push('Insufficient evidence');if((f.concern==='potential'||f.concern==='known')&&!['Access permitted','Restricted'].includes(f.review?.access))r.push(f.concern==='potential'?'Sensitivity concern':'Known restriction needs review');if(changed(f))r.push('Assessment changed—reconfirmation needed');return r;}
+function concernText(f){return {potential:'Potential concern detected',known:'Restriction from intake',unassessed:'Sensitivity not assessed',none:'No concerns detected'}[f.concern];}
+function tone(r){return r==='High'?'blue':r==='Unable to assess'?'amber':r==='Not relevant'?'':'purple';}
+function badge(text,color=''){return `<span class="badge ${color}">${esc(text)}</span>`;}
+function time(t){return new Date(t).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});}
+function options(items,current,empty){return (empty!==undefined?`<option value="">${esc(empty)}</option>`:'')+items.map(x=>{const [value,label]=Array.isArray(x)?x:[x,x];return `<option value="${esc(value)}" ${value===current?'selected':''}>${esc(label)}</option>`;}).join('');}
+function toast(msg){$('#toast').textContent=msg;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').textContent='',5500);}
+function workflow(current){return `<div class="workflow" aria-label="Workflow map. Viewing a stage does not change processing status.">${[['intake','Intake'],['processing','Processing'],['review','Content review'],['export','Export review results']].map(([r,l])=>`<button data-route="${r}" class="${current===r?'current':''}" ${current===r?'aria-current="step"':''}>${l}</button>`).join('')}</div>`;}
+
+function renderNav(){
+  $('#doc-nav').innerHTML=Object.entries(routes).map(([route,label])=>{
+    const current=page===route?' class="active" aria-current="page"':'';
+    return `<button data-route="${route}"${current}>${label}</button>`;
+  }).join('');
+}
+document.querySelector('.skip').addEventListener('click',event=>{event.preventDefault();$('#mainContent').focus();});
+function routeFromLocation(){
+  const [name,id='']=location.hash.slice(1).split('/');
+  if(name==='completed'){
+    try{history.replaceState(null,'','#export/completed');}catch{}
+    return {name:'export',id:'completed'};
+  }
+  if(name==='export')return {name,id:id==='completed'?id:''};
+  return {name:Object.hasOwn(routes,name)?name:'home',id:name==='intake'&&/^[a-z0-9-]{1,80}$/i.test(id)?id:''};
+}
+function showRoute(name,id=''){
+  if(openId)closePanel();
+  page=name;intakeRouteId=name==='intake'?id:'';
+  render();
+  const destination=name==='export'&&id==='completed'?$('#completed-exports'):null;
+  if(destination){
+    destination.focus({preventScroll:true});
+    destination.scrollIntoView({block:'start'});
+  }else{
+    window.scrollTo(0,0);
+    $('#mainContent').focus({preventScroll:true});
+  }
+}
+function navigate(name,id=''){
+  const hash='#'+name+(id&&(name==='intake'||(name==='export'&&id==='completed'))?'/'+id:'');
+  if(location.hash!==hash){try{history.pushState(null,'',hash);}catch{location.hash=hash;}}
+  showRoute(name,id);
+}
+window.addEventListener('hashchange',()=>{const {name,id}=routeFromLocation();showRoute(name,id);});
+function render(){
+  renderNav();
+  const viewsByRoute={home:homepage,intake:intakeForm,drafts:draftPage,processing,review,export:exportPage};
+  const stage=['processing','review','export'].includes(page)?workflow(page):'';
+  $('#mainContent').innerHTML='<div class="notice">Prototype using sample data. No real uploads or processing.</div>'+stage+viewsByRoute[page]();
+  if(page==='review')renderBoard();
+}
+
+// Intake entries live separately from the prepared assessments and their review history.
+const intakePrefix='archives-workbench-intake-v1.';
+const sessionIntakes=new Map();
+const workingIntakes=new Map();
+let intakeRouteId='';
+let intakePersistent=true;
+const referenceValues={
+  title:'Campus Ecology Office records — synthetic', archivist:'Demo Archivist',
+  creator:'Campus Ecology Office (fictional)', role:'Programme coordinator',
+  notes:'Fictional Records Office, circa 1990–2000', functions:'Programme planning and committee administration.',
+  subjects:'Campus ecology', priorities:'Keep final reports. Do not prioritize duplicate working drafts.',
+  outOfScope:'Duplicate working copies', questions:'Undated committee notes with unclear final status',
+  restriction:'Unknown'
+};
+const fullSample={...referenceValues,identifier:'ECO-DEMO-014', series:'Demo series 14/2',
+  received:'11/03/2026',start:'1990',end:'2000',approximate:true,source:'Fictional transfer folder /Campus Ecology',
+  other:'The office coordinated an annual campus ecology programme.', vocabUnknown:true,
+  restriction:'Potential concerns — needs review',restrictionDetails:'Review student correspondence for personal contact information.'
+};
+function emptyIntake(id=''){
+  return {id,status:'draft',fields:{...referenceValues},files:[],vocabularyFile:'',updated:''};
+}
+function savedIntakes(){
+  const entries=new Map();
+  try{
+    for(let i=0;i<localStorage.length;i++){
+      const key=localStorage.key(i);
+      if(!key?.startsWith(intakePrefix))continue;
+      try{const item=JSON.parse(localStorage.getItem(key));if(item?.id&&item.fields&&['draft','submitted'].includes(item.status))entries.set(item.id,item);}catch{}
+    }
+  }catch{intakePersistent=false;}
+  for(const [id,item] of sessionIntakes)entries.set(id,item);
+  return [...entries.values()].sort((a,b)=>b.updated.localeCompare(a.updated));
+}
+function activeIntake(){
+  if(!workingIntakes.has(intakeRouteId)){
+    const stored=intakeRouteId?savedIntakes().find(item=>item.id===intakeRouteId):null;
+    if(intakeRouteId&&!stored)return null;
+    workingIntakes.set(intakeRouteId,stored?clone(stored):emptyIntake());
+  }
+  return workingIntakes.get(intakeRouteId);
+}
+function writeIntake(item){
+  const snapshot=clone(item);
+  try{localStorage.setItem(intakePrefix+item.id,JSON.stringify(snapshot));sessionIntakes.delete(item.id);}
+  catch{sessionIntakes.set(item.id,snapshot);intakePersistent=false;}
+}
+function intakeStorageNote(){
+  return intakePersistent&&persistent?'Saved in this browser.':'Browser storage is unavailable. Entries last for this session.';
+}
+function homepage(){
+  return `<section class="about-block"><h1>About</h1><p>This is an intake form designed to gather information about digital accessions, typically coming from administrative offices or student organizations of the University or from faculty or alumni. Include information that will help the tools determine which types of files are highest priority to include or those that can be easily identified to exclude from review. Once the information has been gathered, the Archives Accession Workbench will use it to review the files and provide an assessment of how well particular files match the criteria for long-term retention, what files may need review for sensitive content, and what files are not likely needed.</p>
+  <h2>Before you begin you will need:</h2>
+  <ul><li>The type of collection you have (administrative records or personal, professional papers)</li>
+  <li>Any known restrictions or likely subjects or topics of higher priority for finding</li>
+  <li>The name of the creator or creating office</li><li>The contact person from whom the files were received</li>
+  <li>At least a record group associated with the collection, if not the entire record series</li>
+  <li>A collection title and an accession ID</li></ul>
+  <p>For information you do not know, it is fine to just mark it “unknown” and save the intake as a draft and return later to complete it.</p>
+  <div class="home-actions"><button class="primary" data-route="intake">Create a new intake</button><button data-route="drafts">Saved Draft Intakes</button></div></section>`;
+}
+const restrictionOptions=['Known restrictions','Potential concerns — needs review','No known restrictions','Unknown'];
+function flag(id,label,item,disabled=false){
+  return `<label class="ref-check"><input type="checkbox" data-intake-flag="${id}" ${item.fields[id]?'checked':''} ${disabled?'disabled':''}>${label}</label>`;
+}
+function field(item,id,title,help='',cfg={}){
+  const values=item.fields,locked=item.status==='submitted',unknown=cfg.flag&&values[cfg.flag];
+  const opts=`id="if-${id}" data-intake-field="${id}" ${help?'aria-describedby="ih-'+id+'"':''} ${cfg.req?'aria-required="'+(!unknown)+'"':''} ${unknown||locked?'disabled':''} ${cfg.max?'maxlength="'+cfg.max+'"':''} ${cfg.numeric?'inputmode="numeric"':''} ${cfg.ph?'placeholder="'+esc(cfg.ph)+'"':''}`;
+  let control;
+  if(cfg.textarea)control=`<textarea ${opts}>${esc(values[id]||'')}</textarea>`;
+  else if(cfg.options)control=`<select ${opts}>${options(cfg.options,values[id]||'','Select a status')}</select>`;
+  else control=`<input type="text" ${opts} value="${esc(values[id]||'')}">`;
+  return `<div class="ref-field ${cfg.className||''}"><label for="if-${id}">${title}${cfg.req?' *':''}</label>${help?`<p class="field-help" id="ih-${id}">${help}</p>`:''}${control}${cfg.flag?`<div class="ref-flags">${flag(cfg.flag,'Unknown',item,locked)}</div>`:''}</div>`;
+}
+function yearsField(item){
+  const f=item.fields,locked=item.status==='submitted',disabled=locked||f.yearsUnknown;
+  return `<fieldset class="ref-field years"><legend>Start year - End year *</legend><p class="field-help" id="years-help">Earliest and latest year covered by these records.</p><div class="year-pair">${['start','end'].map((id,i)=>`<label><span>${i?'End year':'Start year'}</span><input id="if-${id}" data-intake-field="${id}" aria-describedby="years-help" aria-required="${!f.yearsUnknown}" value="${esc(f[id]||'')}" inputmode="numeric" maxlength="4" placeholder="YYYY" ${disabled?'disabled':''}></label>`).join('')}</div><div class="ref-flags">${flag('approximate','Approximate',item,disabled)}${flag('yearsUnknown','Unknown',item,locked)}</div></fieldset>`;
+}
+function fileManifest(files){
+  if(!files.length)return '<p>No files selected.</p>';
+  const n=files.length,empty=files.filter(f=>f.size===0).length;
+  return `<details><summary>${n} ${n===1?'file':'files'} selected${empty?' · '+empty+' empty':''}</summary><ul>${files.map(f=>`<li>${esc(f.path)}${f.size===0?' · Empty file, no content to assess':''}</li>`).join('')}</ul></details><p>Only filenames and sizes are recorded in this prototype.</p>`;
+}
+function fileChooser(item){
+  return `<section class="ref-field files-field"><h3>Files to Assess</h3><p class="field-help">Select the Files or Folder you want assessed. You can save an intake before adding files.</p>
+  ${item.status==='draft'?'<div class="file-buttons"><button type="button" data-pick="intake-files">Select Files</button><input type="file" id="intake-files" hidden multiple><button type="button" data-pick="intake-folder">Select Folder</button><input type="file" id="intake-folder" hidden multiple webkitdirectory></div>':''}
+  <div class="manifest" id="intake-manifest">${fileManifest(item.files)}</div></section>`;
+}
+function vocabulary(item){
+  const f=item.fields,locked=item.status==='submitted';
+  return `<div class="ref-field"><label for="if-vocabulary">Relevant controlled vocabulary</label><p class="field-help" id="vocabulary-help">Provide an established list of terms used to describe this material. This helps the system use consistent language and gives reviewers context when assessing relevance.</p>
+  <textarea id="if-vocabulary" data-intake-field="vocabulary" aria-describedby="vocabulary-help" placeholder="Enter vocabulary terms here or upload a vocabulary file." ${locked||f.vocabUnknown?'disabled':''}>${esc(f.vocabulary||'')}</textarea>
+  <div class="file-buttons">${locked?'':'<button type="button" data-pick="vocab-file" '+(f.vocabUnknown?'disabled':'')+'>Upload Vocabulary</button><input type="file" id="vocab-file" hidden>'}${flag('vocabUnknown','Unknown / not supplied',item,locked)}</div>
+  <p id="vocab-name" class="field-help">${item.vocabularyFile&&!f.vocabUnknown?'Selected · '+esc(item.vocabularyFile)+' (filename only)':''}</p></div>`;
+}
+function sheet(title,contents,note=''){
+  return `<section class="intake-sheet"><header class="sheet-head"><h2>${title}</h2>${note?'<p>'+note+'</p>':''}</header>${contents}</section>`;
+}
+function intakeForm(){
+  const item=activeIntake();
+  if(!item)return '<h1>Intake unavailable</h1><p>This entry could not be found in this browser.</p><button data-route="drafts">Saved Draft Intakes</button>';
+  const f=(...args)=>field(item,...args),locked=item.status==='submitted';
+  const sections=[
+    sheet('01 · Collection Information',`<div class="fields-two">
+    ${f('title','Accession title','Give this accession a recognizable title so you can identify it later.',{req:true,className:'wide'})}
+    ${f('identifier','Official accession identifier','Enter the official accession identifier if one has been assigned.')}
+    ${f('series','Record series','Identify the record series this material belongs to so it can be connected to related records.',{req:true,flag:'seriesUnknown',ph:'Enter Record Series Number'})}
+    ${f('received','Date received','When did the archives receive this material? This records when it entered your custody.',{req:true,flag:'receivedUnknown',ph:'MM/DD/YYYY',max:10})}
+    ${yearsField(item)}
+    ${f('archivist','Responsible archivist')}
+    ${f('source','Source location','Where are the original files stored or where did they come from? Enter a folder path, storage location, or link if known. This does not upload or retrieve files.',{req:true,flag:'sourceUnknown',ph:'Enter location or link'})}
+    </div>${fileChooser(item)}`,'Required fields need an answer or an explicit Unknown selection, where available. Incomplete forms can be saved as drafts.'),
+    sheet('02 · Creator / Creating Unit',
+    f('creator','Name of creator or creating unit','Who originally created these records? This helps us understand their origin and may differ from whoever donated or transferred them.',{className:'half'})+
+    f('role','Creator or creating unit role','What position or responsibility did the creator have? This helps explain the work reflected in the records.',{className:'half'})+
+    f('notes','Other notes','Add information about the records’ history—for example, when the creator was active, who donated or transferred the material, who previously kept it, and how it reached the archives.',{textarea:true})),
+    sheet('03 · Collection context',
+    f('functions','Functions and activities','What work did this person or office do? This helps us understand why the records were created.',{textarea:true,req:true,flag:'functionsUnknown'})+
+    f('website','Creator or creating unit website','Add the creator’s, professor’s, or unit’s website to provide background about their work.',{ph:'https://…..'})+
+    f('subjects','Subjects','What topics do these records concern? This helps us describe and find related material.',{req:true,flag:'subjectsUnknown'})+
+    vocabulary(item)+
+    f('other','Other','What else would help someone understand this collection—for example, a project, event, or organizational change?',{textarea:true,req:true})),
+    sheet('04 · Appraisal and scope',
+    f('priorities','Appraisal priorities','What information or file types are most important to keep from this collection, and why? These priorities guide the relevance assessment.',{textarea:true})+
+    f('outOfScope','Out of scope','What information or file types falls outside of what you want to collect or prioritize? This guides assessment; it does not authorize deletion.',{textarea:true})+
+    f('questions','Appraisal questions','What questions about the records’ value or fit need an archivist’s judgment? For example, whether documents noted as ‘draft’ or certain types of project documents (e.g. timelines, work schedules, etc.) should be retained.',{textarea:true})+
+    f('policy','Collecting-policy reference','If available, add the name or link of a collecting policy that explains what belongs in this collection.')),
+    sheet('05 · Known restrictions and concerns',
+    f('restriction','Restriction status','Known restrictions / Potential concerns—needs review / No known restrictions / Unknown—not checked.',{req:true,options:restrictionOptions})+
+    f('restrictionDetails','Restriction details','Describe any known or possible access or use restrictions, including who provided the instruction and any end date, if known.',{textarea:true}))
+  ];
+  return `<header class="ref-page-title"><div><h1>${locked?'Submitted intake':item.id?'Edit draft intake':'Create a new intake'}</h1></div><span class="form-state">${locked?'Submitted · simulation':'Draft · not submitted'}</span></header>
+  <div class="intake-layout"><form id="intake-form" novalidate><div id="intake-errors" aria-live="polite"></div>${sections.join('')}
+  ${locked?'<button type="button" data-route="processing">Back to Submitted Intakes</button>':'<div class="ref-form-actions"><button type="button" data-intake-action="save">Save draft</button><button type="submit" class="primary">Submit intake</button></div>'}
+  <p class="simulation-foot">Submission is illustrated with sample records. No files are uploaded or processed.</p></form>
+  <aside class="form-rail"><section class="usage-box"><h2>How this information is used</h2><p>Creator, provenance and collection context support descriptions written by AI.</p><p>Appraisal priorities and scope guidance support a separate relevance assessment; they are withheld from description context for AI.</p><p class="required-note">* Required fields are marked for this prototype.</p></section>
+  ${locked?'':'<section class="example-box"><h2>Try a synthetic example</h2><p>Fill a fictional collection, then edit anything before saving.</p><button data-intake-action="sample">Fill sample intake</button></section>'}</aside></div>`;
+}
+function recordCard(item){
+  return `<article class="intake-entry"><div><h3>${esc(item.fields.title||'Untitled intake')}</h3><p>${esc(item.fields.identifier||'No official identifier')} · ${item.files.length} selected ${item.files.length===1?'file':'files'} · ${esc(time(item.updated))}</p></div><button data-intake-id="${esc(item.id)}">${item.status==='submitted'?'View submitted intake':'Open draft'}</button></article>`;
+}
+function draftPage(){
+  const drafts=savedIntakes().filter(item=>item.status==='draft');
+  return `<header class="ref-page-title"><div><h1>Saved Draft Intakes</h1><p>${intakeStorageNote()}</p></div><button data-route="intake" class="primary">Create a new intake</button></header><section class="intake-sheet">${drafts.length?drafts.map(recordCard).join(''):'<h2>No saved drafts yet</h2><p>Choose Save draft on an intake to return to it here.</p>'}</section>`;
+}
+function submissionList(){
+  const submitted=savedIntakes().filter(item=>item.status==='submitted');
+  return submitted.length?`<section class="intake-sheet submission-list"><h2>Submitted intake forms</h2><p>${intakeStorageNote()} File processing is simulated separately.</p>${submitted.map(recordCard).join('')}</section>`:'';
+}
+function validDate(value){
+  const m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value);
+  if(!m)return false;
+  const month=Number(m[1]),day=Number(m[2]),year=Number(m[3]);
+  const date=new Date(0);date.setUTCFullYear(year,month-1,day);
+  return year>0&&date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day;
+}
+function intakeErrors(item){
+  const f=item.fields,errors=[],has=id=>Boolean(f[id]?.trim());
+  const needed=[['title','Accession title'],['series','Record series','seriesUnknown'],['received','Date received','receivedUnknown'],['start','Start year','yearsUnknown'],['end','End year','yearsUnknown'],['source','Source location','sourceUnknown'],['functions','Functions and activities','functionsUnknown'],['subjects','Subjects','subjectsUnknown'],['other','Other'],['restriction','Restriction status']];
+  for(const [id,label,unknown] of needed)if(!f[unknown]&&!has(id))errors.push([id,label+' is required.'+(unknown?' Enter a value or select Unknown.':'')]);
+  if(!f.receivedUnknown&&has('received')&&!validDate(f.received.trim()))errors.push(['received','Enter a valid received date in MM/DD/YYYY format.']);
+  if(!f.yearsUnknown){
+    const yearValid=id=>/^(?!0000)\d{4}$/.test((f[id]||'').trim());
+    for(const id of ['start','end'])if(has(id)&&!yearValid(id))errors.push([id,'Enter a four-digit '+id+' year.']);
+    if(yearValid('start')&&yearValid('end')&&Number(f.start)>Number(f.end))errors.push(['end','End year must be the same as or later than start year.']);
+  }
+  return errors;
+}
+function showIntakeErrors(errors){
+  $('#intake-errors').innerHTML=`<div class="form-errors" role="alert" tabindex="-1"><strong>Check these fields before submitting</strong><ul>${errors.map(([id,msg])=>`<li><button type="button" data-jump-field="${id}">${esc(msg)}</button></li>`).join('')}</ul></div>`;
+  for(const [id] of errors)$('#if-'+id)?.setAttribute('aria-invalid','true');
+  $('.form-errors').focus();
+}
+function saveIntake(submit){
+  const item=activeIntake();
+  if(!item||item.status==='submitted')return;
+  if(item.id&&savedIntakes().some(x=>x.id===item.id&&x.status==='submitted')){
+    workingIntakes.delete(item.id);render();toast('This intake has already been submitted.');return;
+  }
+  if(submit){const errors=intakeErrors(item);if(errors.length){showIntakeErrors(errors);return;}}
+  item.id ||=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+  item.status=submit?'submitted':'draft';
+  item.updated=new Date().toISOString();
+  writeIntake(item);
+  workingIntakes.delete(intakeRouteId);workingIntakes.set(item.id,item);
+  navigate(submit?'processing':'drafts');
+  toast((submit?'Intake submitted in the prototype.':'Draft saved.')+' '+intakeStorageNote());
+}
+document.addEventListener('submit',event=>{
+  if(event.target.id==='intake-form'){event.preventDefault();saveIntake(true);}
+});
+document.addEventListener('input',event=>{
+  const el=event.target;
+  if(!el.dataset.intakeField)return;
+  const item=activeIntake();if(item?.status!=='draft')return;
+  item.fields[el.dataset.intakeField]=el.value;
+  el.removeAttribute('aria-invalid');
+});
+document.addEventListener('change',event=>{
+  const el=event.target;
+  if(!el.closest('#intake-form'))return;
+  const item=activeIntake();if(item?.status!=='draft')return;
+  if(el.dataset.intakeField){item.fields[el.dataset.intakeField]=el.value;return;}
+  if(el.dataset.intakeFlag){
+    item.fields[el.dataset.intakeFlag]=el.checked;
+    if(el.dataset.intakeFlag==='yearsUnknown'&&el.checked)item.fields.approximate=false;
+    const position=window.scrollY;
+    render();
+    document.querySelector('[data-intake-flag="'+el.dataset.intakeFlag+'"]')?.focus({preventScroll:true});
+    window.scrollTo(0,position);return;
+  }
+  if(el.id==='vocab-file'&&el.files.length){
+    item.vocabularyFile=el.files[0].name;
+    $('#vocab-name').textContent='Selected · '+item.vocabularyFile+' (filename only)';el.value='';return;
+  }
+  if(el.id==='intake-files'||el.id==='intake-folder'){
+    const chosen=new Map(item.files.map(f=>[f.path+'|'+f.size,f]));
+    for(const file of el.files){
+      const entry={path:file.webkitRelativePath||file.name,size:file.size};
+      chosen.set(entry.path+'|'+entry.size,entry);
+    }
+    item.files=[...chosen.values()];
+    $('#intake-manifest').innerHTML=fileManifest(item.files);el.value='';
+  }
+});
+document.addEventListener('click',event=>{
+  const button=event.target.closest('button');if(!button)return;
+  if(button.dataset.intakeId){navigate('intake',button.dataset.intakeId);return;}
+  if(button.dataset.pick){document.getElementById(button.dataset.pick)?.click();return;}
+  if(button.dataset.jumpField){$('#if-'+button.dataset.jumpField)?.focus();return;}
+  if(button.dataset.intakeAction==='save')saveIntake(false);
+  if(button.dataset.intakeAction==='sample'){
+    const item=activeIntake();if(!item||item.status!=='draft')return;
+    // Keep the archivist's entered values when other sample fields are supplied.
+    for(const [key,value] of Object.entries(fullSample))if(item.fields[key]===undefined||item.fields[key]===''||item.fields[key]===referenceValues[key])item.fields[key]=value;
+    render();toast('Sample intake filled. You can edit every field.');
+  }
+  if(button.dataset.intakeAction==='download')downloadPrototype();
+});
+
+function storageText(){return persistent?'Saved changes belong to this browser and are not shared institutional records. Unfinished file edits are kept separately from saved reviews.':'Browser storage is unavailable. Changes last only while this page remains open; they are not shared institutional records.';}
+function processing(){return `<div class="page-head"><div><h1>Submitted Intakes</h1><p>Processing is the stage where the system examines supported files and prepares assessments.</p></div></div>${submissionList()}<div class="callout">These sample assessments are already prepared for the walkthrough. Navigation does not start processing. Actual supported formats and routing need technical confirmation.</div><div class="grid3 section-space">${state.accessions.filter(a=>!completed(a)).map(a=>{const files=accFiles(a.id),n=files.filter(resolved).length;return `<section class="card accession-card"><div class="eyebrow">${a.code}</div><h2>${a.name}</h2><p class="small muted">Dates covered: ${a.dates}</p>${badge('Assessments prepared · sample','blue')}<p class="small section-space">${files.length} files · ${n} with decisions recorded</p><div class="card-bottom"><button data-action="chooseAcc" data-id="${a.id}">Open Content review</button></div></section>`;}).join('')}</div><p class="footnote section-space">Looking for finished work? <button class="quiet small" data-action="completedRoute">View completed exports</button></p>`;}
+const priorityNames = {
+  A: ['Campus development', 'Committee governance', 'Student participation in planning'],
+  B: ['Student-led arts programming', 'Campus exhibitions', 'Organizational history'],
+  C: ['University outreach', 'Community events', 'Campus gardens']
+};
+
+// Each citation is a passage in the fictional source excerpt. A replacement source
+// only inherits a match if its own excerpt contains the cited passage.
+const priorityCitations = {
+  A: [
+    [0, 'Members discussed an accessible pedestrian route between the library and student center.'],
+    [1, 'The committee agreed to review the proposed route at its May meeting.'],
+    [2, 'Two student representatives will join the working group.'],
+    [0, 'The planning group should account for a staff member’s medical accommodation when allocating offices.'],
+    [0, 'Student representatives reviewed the library entrance proposals.'],
+    [2, 'Student representatives reviewed the library entrance proposals.'],
+    [0, 'The committee discussed campus facilities'],
+    [2, 'gathered comments from student representatives.'],
+    [0, 'campus access proposals and student consultation.'],
+    [2, 'campus access proposals and student consultation.']
+  ],
+  B: [
+    [0, 'a series of student-led workshops.'],
+    [1, 'The council planned a campus exhibition']
+  ],
+  C: [
+    [0, 'The program documents university outreach activities.'],
+    [1, 'The event welcomes students and neighbors to garden tours and demonstrations.'],
+    [2, 'garden tours and demonstrations.']
+  ]
+};
+function matchesFor(file) {
+  if (!file.covered || file.relevance === 'Unable to assess') return [];
+  return (priorityCitations[file.accession] || []).filter(([, passage]) => file.excerpt.includes(passage));
+}
+function priorityKeys(file) {
+  if (file.relevance === 'Unable to assess' || !file.covered) return ['unknown'];
+  const keys = matchesFor(file).map(([i]) => String(i));
+  return keys.length ? [...new Set(keys)] : ['unmatched'];
+}
+function coverageKey(f) {
+  if (!f.total || !Number.isFinite(f.covered)) return 'unknown';
+  return f.covered >= f.total ? 'full' : f.covered > 0 ? 'partial' : 'none';
+}
+const reviewSteps = [
+  ['Not reviewed','Awaiting first review'],
+  ['Review saved · appraisal unresolved','Appraisal decision needed'],
+  ['Review saved · access unresolved','Access decision needed'],
+  ['Reconfirmation needed','Reconfirmation needed'],
+  ['Decisions recorded','Decisions recorded']
+];
+const concernGroups = [
+  ['potential','Possible sensitivity'], ['known','Restriction from intake'],
+  ['none','No concern detected in evidence'], ['unassessed','Sensitivity not assessed']
+];
+const coverageGroups = [
+  ['full','Fully examined'], ['partial','Partly examined'], ['none','No content examined']
+];
+const views = {
+  relevance: {name:'Relevance', icon:'levels', title:'Relevance to collecting priorities'},
+  sensitivity: {name:'Sensitivity', icon:'shield', title:'Sensitivity and known restrictions'},
+  coverage: {name:'Evidence coverage', icon:'scan', title:'How much of each file was examined?'},
+  progress: {name:'Review progress', icon:'progress', title:'Where does human review stand?'},
+  priorities: {name:'Collecting-priority matches', icon:'tag', title:'Which collecting priorities have supporting evidence?'},
+  reliability: {name:'Category reliability', icon:'checkchart', title:'How reliable are the sample categories?'}
+};
+function groupsFor(view, files) {
+  if (view === 'relevance') return RELEVANCE.map(k => [k,k]);
+  if (view === 'sensitivity') return concernGroups;
+  if (view === 'progress') return reviewSteps;
+  if (view === 'coverage') return files.some(f => coverageKey(f)==='unknown') ? [...coverageGroups,['unknown','Coverage unknown']] : coverageGroups;
+  return [...priorityNames[acc].map((name,i)=>[String(i),name]), ['unmatched','No specific match recorded'], ['unknown','Insufficient evidence']];
+}
+function inGroup(f, view, key) {
+  switch (view) {
+    case 'relevance': return f.relevance === key;
+    case 'sensitivity': return f.concern === key;
+    case 'coverage': return coverageKey(f) === key;
+    case 'progress': return status(f) === key;
+    case 'priorities': return priorityKeys(f).includes(key);
+    default: return false;
+  }
+}
+function groupLabel(view,key) {
+  return groupsFor(view,accFiles(acc)).find(([k]) => k === key)?.[1] || key;
+}
+function priorityEvidence(f) {
+  const hits = matchesFor(f);
+  if (!hits.length) return '<p class="small muted">'+(priorityKeys(f)[0]==='unknown'?'Available evidence is too limited to assess a specific priority.':'The sample has no passage linked to a specific intake priority.')+'</p>';
+  return hits.map(([i,quote]) => '<div class="match-quote"><strong>'+esc(priorityNames[f.accession][i])+'</strong><q>'+esc(quote)+'</q></div>').join('');
+}
+
+// A fixed demonstration set, separate from the live accession and saved reviews.
+// Columns: example title, suggested relevance, reference relevance,
+// suggested sensitivity (yes/no/unassessed), reference sensitivity (yes/no).
+const checkSet = [
+ ['Building expansion minutes','High','High','no','no'],
+ ['Personnel allocation memo','High','High','yes','yes'],
+ ['Student committee charter','High','High','no','no'],
+ ['Planning consultation report','High','Moderate','no','no'],
+ ['Council appointment letter','High','High','yes','no'],
+ ['Public meeting agenda','Moderate','Moderate','no','no'],
+ ['Exhibition planning notes','Moderate','High','no','no'],
+ ['Member correspondence','Moderate','Moderate','yes','yes'],
+ ['Construction schedule','Moderate','Moderate','no','no'],
+ ['Volunteer contact sheet','Low','Low','yes','yes'],
+ ['Travel reimbursement','Low','Moderate','no','yes'],
+ ['Supply request','Low','Low','no','no'],
+ ['Parking permit form','Low','Not relevant','yes','yes'],
+ ['Routine invoice','Not relevant','Not relevant','no','no'],
+ ['Supplier advertisement','Not relevant','Not relevant','no','no'],
+ ['Receipt with contact details','Not relevant','Low','no','yes'],
+ ['Maintenance ticket','Not relevant','Not relevant','no','no'],
+ ['Unclear handwritten fragment','Unable to assess','Unable to assess','unassessed','no'],
+ ['Faded staff survey','Unable to assess','Moderate','unassessed','yes'],
+ ['Damaged event attachment','Unable to assess','Unable to assess','unassessed','no']
+];
+const asPercent = (n,total) => total ? Math.round(n*100/total)+'%' : '—';
+const countFiles = n => n+' '+(n===1?'file':'files');
+function checkRows() {
+  const flagged=checkSet.filter(r=>r[3]==='yes'), actual=checkSet.filter(r=>r[4]==='yes');
+  return [
+    ...RELEVANCE.map(key=>{
+      const set=checkSet.filter(r=>r[1]===key);
+      return {id:key,label:key, rows:set, hit:r=>r[2]===key, kind:'relevance'};
+    }),
+    {id:'flagged',label:'Flags confirmed',rows:flagged,hit:r=>r[4]==='yes',kind:'sensitivity'},
+    {id:'missed',label:'Sensitive examples missed',rows:actual,hit:r=>r[3]!=='yes',kind:'sensitivity'}
+  ];
+}
+const art = {
+  archive:'M4 7h16v13H4z M3 4h18v4H3z M9 12h6',
+  levels:'M4 19h3v-5H4z M10 19h3V9h-3z M16 19h3V4h-3z',
+  shield:'M12 3l8 3v5c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6z M12 8v5 M12 16v.1',
+  scan:'M8 4H4v4 M16 4h4v4 M4 16v4h4 M20 16v4h-4 M6 12h12',
+  progress:'M20 11a8 8 0 1 1-3-6 M9 10l3 3 7-8',
+  tag:'M4 4h7l9 9-7 7-9-9z M8 8h.1',
+  checkchart:'M3 3v17h18 M7 15l4-5 3 2 6-8', attention:'M12 3L2.5 20h19z M12 9v5 M12 17v.2',
+  stack:'M4 6l8-3 8 3-8 3z M4 11l8 3 8-3 M4 16l8 3 8-3',
+  person:'M8 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0 M4 21v-2a8 7 0 0 1 16 0v2',
+  page:'M5 3h9l5 5v13H5z M14 3v6h5 M8 13h8 M8 17h6'
+};
+function pict(n) {return '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="'+art[n]+'"/></svg>';}
+function initialDash() {return {view:'relevance',scope:'all',group:null,facet:'sensitivity',leaf:null,list:false,bench:null};}
+let dash=initialDash();
+function scopeFiles() {
+  const all=accFiles(acc);
+  return dash.scope==='attention'?all.filter(f=>reasons(f).length):all;
+}
+function groupFiles() {
+  const rows=scopeFiles();
+  return dash.group===null?rows:rows.filter(f=>inGroup(f,dash.view,dash.group));
+}
+function selectedFiles() {
+  const rows=groupFiles();
+  return dash.leaf===null?rows:rows.filter(f=>inGroup(f,dash.facet,dash.leaf));
+}
+function resetList() {
+  filters={search:'',type:'',relevance:'',concern:'',status:'',attention:false,sort:'original'};
+  pageNum=1;
+  selection.clear();
+}
+function resetFilters() {dash=initialDash();resetList();}
+function results() {
+  const search=filters.search.toLowerCase().trim();
+  return selectedFiles().filter(f=>(!search||[f.title,f.filename,f.description].some(t=>t.toLowerCase().includes(search)))&&(!filters.type||f.type===filters.type)&&(!filters.relevance||f.relevance===filters.relevance)&&(!filters.concern||f.concern===filters.concern)&&(!filters.status||status(f)===filters.status)&&(!filters.attention||reasons(f).length)).sort((a,b)=>{
+    if(filters.sort==='title')return a.title.localeCompare(b.title);
+    if(filters.sort==='title-desc')return b.title.localeCompare(a.title);
+    if(filters.sort==='attention')return reasons(b).length-reasons(a).length;
+    if(filters.sort==='relevance')return RELEVANCE.indexOf(a.relevance)-RELEVANCE.indexOf(b.relevance);
+    return a.id.localeCompare(b.id);
+  });
+}
+function review() {
+  const active=state.accessions.filter(a=>!completed(a));
+  if(!active.some(a=>a.id===acc)){acc=active[0]?.id;resetFilters();}
+  if(!acc)return '<h1>Content review</h1><section class="card"><h2>All accessions are complete</h2><button data-action="completedRoute">View completed accessions</button></section>';
+  const a=getAcc(acc);
+  return `<header class="dash-head"><div><h1>Content review</h1><p>Explore the assessment and review the files behind each count.</p></div><details class="reviewer-setting"><summary aria-label="Reviewer name or alias">${pict('person')}<span>Reviewer</span></summary><div><label>Reviewer name or alias<input id="reviewer" value="${esc(state.reviewer)}" autocomplete="off"></label></div></details></header>
+    <div class="accession-strip"><span class="collection-glyph">${pict('archive')}</span><label for="accession">Selected accession</label><select id="accession">${options(active.map(x=>[x.id,x.name]),acc)}</select><span class="acc-code">${esc(a.code)} · ${esc(a.dates)}</span></div>
+    <div id="metrics" class="metrics"></div><p class="overlap-note">A file can appear on more than one card.</p>
+    <section class="chart-area"><div class="main-plot" id="mainPlot"></div><aside class="view-menu" aria-labelledby="viewTitle"><h2 id="viewTitle">Explore this accession</h2><div id="viewOptions"></div></aside></section>
+    <div id="detailView"></div><div id="fileSection"></div>`;
+}
+function metric(label,n,icon,kind,hint) {
+  return `<button class="metric m-${kind}" data-metric="${kind}" aria-label="${esc(label)}: ${n} files"><span class="metric-top"><span class="metric-glyph">${pict(icon)}</span><span class="metric-number">${n}</span></span><strong>${label}</strong><span class="metric-hint">${hint}</span></button>`;
+}
+function renderMetrics() {
+  const all=accFiles(acc);
+  $('#metrics').innerHTML=[
+    metric('Total files',all.length,'stack','all','In this accession'),
+    metric('High relevance',all.filter(f=>f.relevance==='High').length,'levels','high','To collecting priorities'),
+    metric('Possible sensitivity',all.filter(f=>f.concern==='potential').length,'shield','sensitive','Flagged by the system'),
+    metric('Unable to assess',all.filter(f=>f.relevance==='Unable to assess').length,'scan','unknown','Too little evidence for relevance'),
+    metric('Need attention',all.filter(f=>reasons(f).length).length,'attention','attention','Have an issue to review')
+  ].join('');
+}
+function viewMenu() {
+  return Object.entries(views).map(([id,v])=>`<button data-view="${id}" class="view-button ${dash.view===id?'on':''}" ${dash.view===id?'aria-current="true"':''}>${pict(v.icon)}<span>${v.name}</span></button>`).join('');
+}
+function chartRows(view,files,level) {
+  const groups=groupsFor(view,files).map(([k,label])=>({k,label,count:files.filter(f=>inGroup(f,view,k)).length}));
+  const max=Math.max(1,files.length);
+  return `<div class="chart-rows" aria-label="Number of files by category">${groups.map(({k,label,count},i)=>{
+    const selection=(level==='top'?dash.group:dash.leaf)===k;
+    const tip=countFiles(count)+' · Click to explore further';
+    return `<button class="chart-row ${selection?'picked':''} ${view==='relevance'?'ordinal o'+i:''} ${count?'':'is-zero'}" data-bar="${esc(k)}" data-level="${level}" aria-pressed="${selection}" aria-label="${esc(label)}, ${countFiles(count)}, ${asPercent(count,files.length)} of this group. Explore." ${count?'':'disabled'}>
+      <span class="row-label">${esc(label)}</span><span class="bar-track" aria-hidden="true"><i style="width:${count*100/max}%"></i></span>
+      <span class="bar-value">${count} <small>${asPercent(count,files.length)}</small></span><span class="row-tip" aria-hidden="true">${tip}</span></button>`;
+  }).join('')}</div><div class="scale-note">Scale · 0 to ${max} ${max===1?'file':'files'}<span>Rounded shares of ${countFiles(files.length)} in this group.</span></div>`;
+}
+function description(view,files) {
+  const high=files.filter(f=>f.relevance==='High').length,unknown=files.filter(f=>f.relevance==='Unable to assess').length;
+  switch(view) {
+    case 'relevance': return `The system rated <strong>${high} of ${files.length} files (${asPercent(high,files.length)})</strong> highly relevant. It had too little evidence to assess ${unknown}.`;
+    case 'sensitivity': return 'Possible concerns come from the system. Known restrictions come from intake. An archivist records the access decision.';
+    case 'coverage': return 'Each file is counted once. Coverage shows how much content the system examined. Open a group to see the pages, messages, or images it could read.';
+    case 'priorities': return 'A file can support several intake priorities. Select one to see the matching files and the passage behind each match.';
+    case 'progress': return 'Each file appears under its current review status. Select a group to continue an appraisal or access decision.';
+  }
+}
+function plotHeader(title,summary,tag) {
+  return `<div class="chart-heading"><h2 tabindex="-1">${esc(title)}</h2><span class="scope-tag">${esc(tag)}</span></div><p class="chart-description">${summary}</p>`;
+}
+function renderPlot() {
+  const files=scopeFiles(), view=dash.view;
+  $('#viewOptions').innerHTML=viewMenu();
+  if(view==='reliability'){$('#mainPlot').innerHTML=benchmarkPlot();return;}
+  const tag=dash.scope==='attention'?'Need attention · '+countFiles(files.length):countFiles(files.length)+' in accession';
+  $('#mainPlot').innerHTML=plotHeader(views[view].title,description(view,files),tag)
+    +(view==='relevance'?`<details class="intake-priorities"><summary>Collecting priorities for this accession</summary><p>${esc(getAcc(acc).priorities)} Relevance describes how closely the examined content matches these priorities. The archivist decides what to retain.</p></details>`:'')
+    +chartRows(view,files,'top')+'<div class="chart-caption"><span>Bar length shows file count. Select a bar to explore.</span><button data-dash-action="showGroupFiles">View these files</button></div>';
+}
+function benchBar(b) {
+  const hits=b.rows.filter(b.hit).length,total=b.rows.length;
+  return `<button class="chart-row benchmark-bar ${dash.bench===b.id?'picked':''}" data-bench="${b.id}" aria-pressed="${dash.bench===b.id}" aria-label="${b.label}: ${hits} of ${total} reference examples. Inspect comparisons."><span class="row-label">${b.label}</span><span class="bar-track" aria-hidden="true"><i style="width:${hits*100/total}%"></i></span><span class="bar-value">${hits}/${total} <small>${asPercent(hits,total)}</small></span></button>`;
+}
+function benchmarkPlot() {
+  const groups=checkRows();
+  return plotHeader(views.reliability.title,'These 20 fictional test cases use scripted system and reference labels. They illustrate how validation would work. The same examples appear for every accession.','Simulated validation')
+  +'<h3 class="bench-subtitle">Agreement on relevance</h3><p class="subcopy">Of the examples assigned each label, how many received the same reference label?</p><div class="chart-rows">'+groups.filter(b=>b.kind==='relevance').map(benchBar).join('')+'</div>'
+  +'<h3 class="bench-subtitle">Sensitivity checks</h3><p class="subcopy">Confirmed flags are counted among flagged examples. Misses are counted among all reference-sensitive examples, including those left unassessed.</p><div class="chart-rows">'+groups.filter(b=>b.kind==='sensitivity').map(benchBar).join('')+'</div><p class="chart-caption">Select a bar to inspect its examples. Percentages describe this simulated set only.</p>';
+}
+function benchmarkDetail() {
+  if(!dash.bench)return '';
+  const b=checkRows().find(x=>x.id===dash.bench), relevance=b.kind==='relevance';
+  const label=v=>({yes:'Sensitive',no:'No sensitivity',unassessed:'Unassessed'}[v]||v);
+  return `<section class="detail-card" id="branch"><div class="crumbline"><button data-dash-action="clearBench">Category reliability</button><span>›</span><strong>${esc(b.label)}</strong></div>${plotHeader(b.label+' · example comparisons','Each pair compares the scripted system label with its fictional reference.','Simulated validation')}<div class="bench-examples">${b.rows.map(r=>`<div><strong>${esc(r[0])}</strong><span>System · ${esc(label(r[relevance?1:3]))}</span><span>Reference · ${esc(label(r[relevance?2:4]))}</span><span class="pair-outcome">${b.id==='missed'?(b.hit(r)?'Missed':'Flagged'):b.hit(r)?'Agreement':'Different labels'}</span></div>`).join('')}</div></section>`;
+}
+function scopeCrumb(includeLeaf=false) {
+  const title=dash.scope==='attention'?'Need attention':'All files';
+  let s=`<button data-dash-action="toOverview">All ${accFiles(acc).length} files</button>`;
+  if(dash.scope!=='all')s+=' <span>›</span> '+esc(title);
+  if(dash.group!==null)s+=` <span>›</span> <button data-dash-action="toGroup">${esc(groupLabel(dash.view,dash.group))} (${groupFiles().length})</button>`;
+  if(includeLeaf&&dash.leaf!==null)s+=' <span>›</span> '+esc(groupLabel(dash.facet,dash.leaf))+' ('+selectedFiles().length+')';
+  return '<div class="crumbline" aria-label="Current selection">'+s+'</div>';
+}
+function branchContent() {
+  if(dash.view==='reliability')return benchmarkDetail();
+  if(dash.group===null||dash.view!=='relevance')return '';
+  const files=groupFiles(), qualify=dash.group==='Unable to assess'?'files with insufficient evidence':dash.group==='Not relevant'?'files rated not relevant':dash.group.toLowerCase()+'-relevance files';
+  const choices=['sensitivity','coverage','priorities','progress'];
+  return `<section class="detail-card" id="branch">${scopeCrumb()}<div class="chart-heading"><h2 tabindex="-1">Explore ${countFiles(files.length)} · ${esc(dash.group)}</h2><button class="small" data-dash-action="listSelected">View files</button></div><div class="facet-choices" role="group" aria-label="Explore this selection by">${choices.map(id=>`<button data-facet="${id}" aria-pressed="${id===dash.facet}">${views[id].name}</button>`).join('')}</div>
+  <h3 class="facet-heading">${esc(views[dash.facet].title)}</h3><p class="subcopy">Within these ${files.length} ${qualify}. ${description(dash.facet,files)}</p>${chartRows(dash.facet,files,'next')}</section>`;
+}
+function renderBoard() {
+  if(page!=='review'||!$('#metrics'))return;
+  renderMetrics();renderPlot();$('#detailView').innerHTML=branchContent();renderFiles();
+}
+function fileItem(f) {
+  const contextPriority=dash.view==='priorities'?dash.group:dash.facet==='priorities'?dash.leaf:null;
+  const citation=contextPriority!==null?matchesFor(f).find(([i])=>String(i)===contextPriority):null;
+  const why=reasons(f);
+  return `<article class="record"><input type="checkbox" data-select="${f.id}" aria-label="Select ${esc(f.title)}" ${selection.has(f.id)?'checked':''}><div class="record-info"><button class="record-name" data-open="${f.id}">${esc(f.title)}</button><span class="record-meta">${esc(f.type)} · ${esc(f.filename)}</span><div class="record-labels"><span>Relevance · ${esc(f.relevance)}</span><span>${esc(concernText(f))}</span><span>${esc(status(f))}</span></div>${citation?`<q class="record-citation">${esc(citation[1])}</q>`:''}${dash.view==='coverage'||dash.facet==='coverage'&&dash.group!==null?`<p class="record-note">${esc(coverageText(f))}</p>`:''}${why.length?`<p class="record-note">Needs attention · ${why.map(esc).join(' · ')}</p>`:''}${f.draft?'<p class="record-note">Unfinished edits saved in this browser</p>':''}</div><button class="small open-record" data-open="${f.id}">Open review</button></article>`;
+}
+function coverageText(f) {
+  const unit=f.unit==='pages'?(f.total===1?'page':'pages'):f.unit+(f.total===1?'':'s');
+  return f.covered+' of '+f.total+' '+unit+' examined';
+}
+function fileToolbar() {
+  return `<div class="file-tools"><label>Search files<input id="search" type="search" placeholder="Filename, title, or description" value="${esc(filters.search)}"></label><details class="extra-tools"><summary>File filters and sorting</summary><div class="file-filter-grid">
+  <label>File type<select id="type">${options([...new Set(accFiles(acc).map(f=>f.type))].sort(),filters.type,'All types')}</select></label><label>Relevance<select id="relevance">${options(RELEVANCE,filters.relevance,'All relevance')}</select></label>
+  <label>Sensitivity<select id="concern">${options(concernGroups,filters.concern,'All concerns')}</select></label><label>Human review<select id="status">${options(reviewSteps,filters.status,'All statuses')}</select></label>
+  <label>Sort files<select id="sort">${options([['original','Original order'],['title','Title A–Z'],['title-desc','Title Z–A'],['relevance','Relevance'],['attention','Attention first']],filters.sort)}</select></label><label class="check-inline"><input id="attention" type="checkbox" ${filters.attention?'checked':''}>Needs attention</label><button class="small" data-dash-action="resetSearch">Clear file filters</button></div></details></div>`;
+}
+function renderFiles() {
+  const section=$('#fileSection');
+  if(!section)return;
+  if(!dash.list||dash.view==='reliability'){section.innerHTML='';return;}
+  section.innerHTML=`<section id="records" class="detail-card">${scopeCrumb(true)}<div class="chart-heading"><h2 tabindex="-1">Files in this selection</h2><span class="scope-tag">${countFiles(selectedFiles().length)}</span></div>${fileToolbar()}<div id="recordRows"></div></section>`;
+  renderTable();
+}
+function renderTable() {
+  const area=$('#recordRows');
+  if(!area)return;
+  const res=results(),pages=Math.max(1,Math.ceil(res.length/pageSize));
+  pageNum=Math.min(pageNum,pages);
+  const start=(pageNum-1)*pageSize,rows=res.slice(start,start+pageSize);
+  area.innerHTML=`<div class="file-count" role="status">${res.length?'Showing '+(start+1)+'–'+(start+rows.length)+' of '+countFiles(res.length):'0 matching files'}</div>${rows.length?rows.map(fileItem).join(''):'<p class="empty">No files match this selection. Choose another group or clear the file filters.</p>'}
+    <div class="pagination"><label>Files per page <select id="pageSize">${options(['8','12','20'],String(pageSize))}</select></label><div class="flex"><button class="small" data-action="prevPage" ${pageNum===1?'disabled':''}>Previous</button><span>${pageNum} of ${pages}</span><button class="small" data-action="nextPage" ${pageNum===pages?'disabled':''}>Next</button></div></div>
+    <details class="selection-tools" ${selection.size?'open':''}><summary>File selection · ${selection.size} selected</summary><div class="flex"><label class="check-inline"><input type="checkbox" id="selectPage" ${rows.length&&rows.every(f=>selection.has(f.id))?'checked':''} ${rows.length?'':'disabled'}>Select this page</label><button class="small" data-action="clearSelection">Clear selection</button><span>Open individual files to record decisions.</span></div></details>`;
+  const pageCheck=$('#selectPage');
+  pageCheck.indeterminate=rows.some(f=>selection.has(f.id))&&!rows.every(f=>selection.has(f.id));
+}
+function focusSection(selector) {
+  const target=$(selector);
+  if(!target)return;
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:'start',behavior:'instant'});
+}
+function updateDashboard(focus) {resetList();renderBoard();if(focus)focusSection(focus);}
+function openMetric(key) {
+  dash=initialDash();let focus='#mainPlot h2';
+  switch(key) {
+    case 'all':dash.list=true; focus='#records h2';break;
+    case 'high':dash.group='High';focus='#branch h2';break;
+    case 'sensitive':dash.view='sensitivity';dash.group='potential';dash.list=true;focus='#records h2';break;
+    case 'unknown':dash.group='Unable to assess';dash.facet='coverage';dash.list=true;focus='#branch h2';break;
+    case 'attention':dash.view='progress';dash.scope='attention';dash.list=true;break;
+  }
+  updateDashboard(focus);
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-view],[data-metric],[data-bar],[data-facet],[data-bench],[data-dash-action]');
+  if(!b)return;
+  const d=b.dataset;
+  if(d.metric!==undefined){openMetric(d.metric);return;}
+  if(d.view!==undefined){dash=initialDash();dash.view=d.view;updateDashboard('#mainPlot h2');return;}
+  if(d.bench!==undefined){dash.bench=d.bench;updateDashboard('#branch h2');return;}
+  if(d.facet!==undefined){dash.facet=d.facet;dash.leaf=null;dash.list=false;updateDashboard('#branch h2');return;}
+  if(d.bar!==undefined){
+    if(d.level==='top'){
+      dash.group=d.bar;dash.leaf=null;dash.list=dash.view!=='relevance'||d.bar==='Unable to assess';
+      dash.facet=d.bar==='Unable to assess'?'coverage':'sensitivity';
+    }else{dash.leaf=d.bar;dash.list=true;}
+    updateDashboard(d.level==='top'&&dash.view==='relevance'?'#branch h2':'#records h2');return;
+  }
+  switch(d.dashAction){
+    case 'resetSearch':resetList();renderFiles();focusSection('#records h2');break;
+    case 'toOverview':dash=initialDash();updateDashboard('#mainPlot h2');break;
+    case 'toGroup':dash.leaf=null;dash.list=dash.view!=='relevance';updateDashboard(dash.list?'#records h2':'#branch h2');break;
+    case 'clearBench':dash.bench=null;updateDashboard('#mainPlot h2');break;
+    case 'showGroupFiles':dash.group=null;dash.leaf=null;dash.list=true;updateDashboard('#records h2');break;
+    case 'listSelected':dash.leaf=null;dash.list=true;updateDashboard('#records h2');break;
+  }
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&document.activeElement?.closest('.chart-row'))document.activeElement.classList.add('no-tip');
+});
+document.addEventListener('focusout',e=>e.target.classList?.remove('no-tip'));
+document.addEventListener('pointerout',e=>{const b=e.target.closest?.('.chart-row');if(b&&!b.contains(e.relatedTarget))b.classList.remove('no-tip');});
+
+function refreshAfterReview(){
+  const extended=$('.extra-tools')?.open;
+  renderBoard();
+  if(extended&&$('.extra-tools'))$('.extra-tools').open=true;
+}
+function chooseAcc(id){acc=id;resetFilters();navigate('review');}
+function exportPage(){let a=getAcc(exportAcc)||getAcc('C'),files=accFiles(a.id),n=files.filter(resolved).length,hasDrafts=files.some(f=>f.draft),ready=n===files.length&&!hasDrafts,done=completed(a);return `<div class="page-head"><div><h1>Export review results</h1><p>Export review information after decisions are resolved. Records are not made publicly accessible.</p></div>${badge('Simulation','purple')}</div><div class="grid2"><section class="card"><label>Accession<select id="exportAcc">${options(state.accessions.map(a=>[a.id,a.name+(completed(a)?' · completed':'')]),a.id)}</select></label><p class="small muted section-space">${a.code} · ${files.length} files</p><h2>${n} of ${files.length} files have resolved decisions</h2><div class="progress"><span style="width:${n/files.length*100}%"></span></div><p class="small">${done?'This accession is listed under Completed exports below.':hasDrafts?'Save unfinished file edits before simulating a successful export.':ready?'This sample accession is ready to test a successful export.':`${files.length-n} files still need decisions or reconfirmation. This accession stays in active work.`}</p><div class="callout ${done?'green':''}">${done?'Completed · successful simulated export':'A proposed completion rule: every file has recorded retention and access decisions, current assessments are confirmed, unfinished edits are saved, and the export succeeds.'}</div><div class="export-actions"><button class="primary" data-export="succeeded" ${!ready||done?'disabled':''}>Simulate successful export</button><button data-export="failed" ${done?'disabled':''}>Simulate failed export</button><button data-export="cancelled" ${done?'disabled':''}>Simulate cancelled export</button></div><p class="footnote section-space">No records are published or delivered to Medusa. This demonstrates review-result export only. Production export content and completion rules remain to be agreed.</p><button data-action="${done?'completedRoute':'reviewExportAcc'}">${done?'View completed exports':'Return to Content review'}</button></section><section class="card"><h2>Export record</h2><p class="small muted">Opening this page never changes an accession’s status.</p>${a.exports.length?a.exports.slice().reverse().map(e=>`<div class="log-row">${badge(e.outcome==='succeeded'?'Simulated success':e.outcome==='failed'?'Simulated failure':'Simulated cancellation',e.outcome==='succeeded'?'green':'amber')}<p>${time(e.at)}<br>${e.resolved}/${e.total} files with resolved decisions<br>Reviewer: ${esc(e.reviewer||'Not entered')}</p><span class="small muted">${esc(e.id)}</span></div>`).join(''):'<div class="empty">No export attempts recorded.</div>'}${done?'<button class="primary" data-action="downloadResults">Download sample review results (.json)</button>':''}</section></div>${completedExports()}`;}
+function completedExports(){
+  const list=state.accessions.filter(completed);
+  return `<section aria-labelledby="completed-exports" class="completed-section"><h2 id="completed-exports" tabindex="-1">Completed exports</h2><p>Open an export record, download the results, or view a file’s review history.</p>${list.length?list.map(a=>`<section class="card section-space"><div class="flex between"><div><div class="eyebrow">${a.code}</div><h3>${a.name}</h3></div>${badge('Reviewed & exported · sample','green')}</div><p class="small muted">${accFiles(a.id).length} files · last successful simulation ${time(a.exports.findLast(e=>e.outcome==='succeeded').at)}</p><div class="flex"><button data-action="viewExport" data-id="${a.id}">View export record</button><button data-action="downloadCompleted" data-id="${a.id}">Download sample review results</button></div><div class="section-space">${accFiles(a.id).map(f=>`<div class="log-row flex between"><div><strong>${esc(f.title)}</strong><div class="small muted">${esc(f.review.retention)} · ${esc(f.review.access)}</div></div><button class="small" data-open="${f.id}">View review & history</button></div>`).join('')}</div></section>`).join(''):`<section class="card"><h3>No completed exports yet</h3><p>Try the Campus Garden open-day accession. Its three sample reviews are resolved, but it remains active until you simulate a successful export.</p><button class="primary" data-action="readyExport">Try the export example</button></section>`}<p class="footnote section-space">Accessions with a failed or cancelled export stay in Content review.</p></section>`;}
+function openPanel(id){let f=getFile(id);if(!f)return;if(!openId){listScroll=window.scrollY;listX=$('.table-scroll')?.scrollLeft||0;lastFocus=document.activeElement;}panelIds=page==='export'&&completed(getAcc(f.accession))?accFiles(f.accession).map(x=>x.id):results().map(x=>x.id);openId=id;renderPanel();if(!$('#reviewDialog').open)$('#reviewDialog').showModal();$('#panelTitle').focus({preventScroll:true});}
+function panelResultIds(){return panelIds;}
+function fieldData(f){return f.draft||{description:f.review?.description||f.description,retention:f.review?.retention||'Undecided',access:f.review?.access||'Undecided',reason:f.review?.reason||''};}
+function renderPanel(){const f=getFile(openId),a=getAcc(f.accession),readOnly=completed(a),d=fieldData(f),ids=panelResultIds(),index=ids.indexOf(f.id),isChanged=changed(f);$('#reviewDialog').innerHTML=`<div class="panel-top"><span>FILE REVIEW · ${index+1} OF ${ids.length}</span><div class="flex"><button class="small" data-action="prevFile" ${index<=0?'disabled':''}>Previous</button><button class="small" data-action="nextFile" ${index<0||index===ids.length-1?'disabled':''}>Next</button><button class="small quiet" data-action="closePanel" aria-label="Close file review">Close</button></div></div><div class="panel-body"><div class="eyebrow">${esc(a.code)} · ${f.type}</div><h2 id="panelTitle" tabindex="-1">${esc(f.title)}</h2><div class="full-filename">${esc(f.filename)}<br>${esc(a.name)}</div>${badge(status(f),isChanged?'amber':resolved(f)?'green':'blue')}${readOnly?'<div class="callout green section-space">Completed accession · preserved review and export history. This view is read-only.</div>':''}${isChanged?'<div class="callout amber section-space"><strong>Assessment changed — reconfirmation needed</strong><br>The machine assessment is newer than the saved review. The earlier human description, decisions, reason, and history are preserved below. Review the new evidence, then explicitly reconfirm or revise your decisions.</div>':''}<section class="machine-block"><div class="machine-label">Machine-generated assessment · v${f.assessmentVersion}</div><h3>Description</h3><p>${esc(f.description)}</p><h3>Relevance to collecting priorities</h3>${badge(f.relevance,tone(f.relevance))}<p style="margin-top:10px">${esc(f.explanation)}</p><div class="evidence-row"><div><strong>Cited evidence</strong><div class="subtext">Source v${f.sourceVersion} · ${f.covered?f.unit==='pages'?'page 1':f.unit==='message'?'message body':'image description':'unavailable'}</div></div><button class="small" data-action="evidence">${f.covered?'Open excerpt':'View evidence limit'}</button></div><div class="coverage"><strong>Evidence coverage · ${esc(coverageText(f))}.</strong><br>${f.covered<f.total?'Incomplete coverage limits what can be concluded. Unread material has not been classified as low relevance.':'The stated sample content was examined. This is evidence coverage, not a confidence score.'}</div><h3 class="section-space">Collecting-priority matches</h3>${priorityEvidence(f)}</section><section class="panel-section"><h3>Sensitivity & known restrictions</h3>${badge(concernText(f),f.concern==='potential'?'amber':'')}<p class="small">${f.concern==='potential'?'Machine-detected potential concern: '+(f.example==='sensitive'?'personal medical circumstances in correspondence.':'personal information in the examined sample.') :f.concern==='unassessed'?'Sensitivity was not assessed because the necessary evidence was unavailable.':f.concern==='known'?'A restriction recorded at intake is relevant to this file.':'No potential concerns were detected within the examined evidence. This does not clear access.'}</p><div class="intake-context"><strong>Restriction carried from intake</strong><br>${esc(a.restriction)}<div class="subtext">Source: ${esc(a.restrictionSource)}</div></div><p class="footnote">Add review notes below as needed. The original intake restriction is preserved.</p></section>${isChanged&&f.review?`<section class="panel-section"><h3>Preserved earlier human review</h3><p class="small">${esc(f.review.description)}</p><p class="small"><strong>${esc(f.review.retention)} · ${esc(f.review.access)}</strong><br>Reason: ${esc(f.review.reason)}<br>By ${esc(f.review.reviewer)} · based on assessment v${f.review.assessmentVersion}, source v${f.review.sourceVersion}</p></section>`:''}<section class="panel-section"><div class="flex between"><h3>Your review</h3>${badge('Human decisions','blue')}</div><p class="small muted">${readOnly?'Saved review information.':'Saving a review can leave appraisal or access unresolved.'}</p><label>Reviewed description<textarea aria-label="Reviewed description" data-field="description" ${readOnly?'disabled':''}>${esc(d.description)}</textarea></label><div class="decision-grid"><label>Retention decision<select aria-label="Retention decision" data-field="retention" ${readOnly?'disabled':''}>${options(RETENTION,d.retention)}</select></label><label>Access decision<select aria-label="Access decision" data-field="access" ${readOnly?'disabled':''}>${options(ACCESS,d.access)}</select></label></div><label>Reason / additional review notes<textarea aria-label="Reason / additional review notes" data-field="reason" placeholder="Explain a changed decision or add context" ${readOnly?'disabled':''}>${esc(d.reason)}</textarea></label><p class="footnote">A fresh reason is required when you change a decision. These choices are provisional and do not delete, publish, or change access to a file.</p>${!readOnly?`<label>Reviewer name or alias<input id="panelReviewer" value="${esc(state.reviewer)}" placeholder="Enter your name or alias"></label>`:''}<p id="saveError" class="error" role="alert"></p></section><section class="panel-section"><h3>Review history & versions</h3><p class="footnote">Current assessment v${f.assessmentVersion} · current source v${f.sourceVersion}</p>${f.history.length?f.history.slice().reverse().map(e=>`<div class="history-event"><strong>${esc(e.type)}</strong> · ${time(e.at)}${e.review?`<p>${esc(e.review.reviewer)} · assessment v${e.review.assessmentVersion} / source v${e.review.sourceVersion}<br>${esc(e.review.retention)} · ${esc(e.review.access)}</p><details><summary>View saved description & reason</summary><p>${esc(e.review.description)}</p><p><strong>Reason:</strong> ${esc(e.review.reason||'None entered')}</p></details>`:`<p>${esc(e.note)}</p>`}</div>`).join(''):'<p class="small muted">No human review saved yet.</p>'}${f.machineHistory.length?`<details><summary class="small">Earlier machine assessment</summary>${f.machineHistory.map(m=>`<p class="small">Assessment v${m.assessmentVersion}, source v${m.sourceVersion} · ${esc(m.relevance)}<br>${esc(m.description)}</p>`).join('')}</details>`:''}</section>${f.example==='changed'&&!readOnly?`<section class="panel-section"><h3>Changed-assessment example</h3><p class="small muted">Simulate a replacement source and a new machine assessment after the existing human review. The earlier human work stays intact.</p><button data-action="simulateAssessment" ${f.assessmentVersion>1?'disabled':''}>Simulate changed assessment</button>${f.assessmentVersion>1?'<p class="footnote">The sample update has been applied.</p>':''}</section>`:''}</div><div class="panel-footer"><span id="draftNote" class="small muted">${readOnly?'Preserved completed review':f.draft?'Unfinished edits kept in this browser':'Machine suggestions are not final decisions'}</span><button class="${readOnly?'':'primary'}" data-action="${readOnly?'closePanel':isChanged?'reconfirm':'saveReview'}">${readOnly?'Close review':isChanged?'Reconfirm and save review':'Save review'}</button></div>`;}
+function captureField(target){const f=getFile(openId);if(!f||completed(getAcc(f.accession)))return;let d=f.draft||clone(fieldData(f));d[target.dataset.field]=target.value;f.draft=d;persist();$('#draftNote').textContent=persistent?'Unfinished edits kept in this browser':'Unfinished edits kept for this session';}
+function saveReview(reconfirm=false){const f=getFile(openId),d=clone(fieldData(f)),previous=f.review;let decisionChanged=d.retention!==(previous?.retention||'Undecided')||d.access!==(previous?.access||'Undecided');let error=!state.reviewer.trim()?'Enter a reviewer name or alias before saving.':decisionChanged&&(!d.reason.trim()||(previous&&d.reason.trim()===previous.reason.trim()))?'Add or update the reason to explain the changed decision.':changed(f)&&!reconfirm?'Explicitly reconfirm the current assessment before saving.':'';if(error){$('#saveError').textContent=error;$('#saveError').scrollIntoView({block:'center'});return;}const at=new Date().toISOString();f.review={...d,reviewer:state.reviewer.trim(),assessmentVersion:f.assessmentVersion,sourceVersion:f.sourceVersion,savedAt:at};f.history.push({type:reconfirm?'Review reconfirmed':'Review saved',at,review:clone(f.review)});f.draft=null;persist();renderPanel();if(page==='review')refreshAfterReview();toast(status(f)==='Decisions recorded'?'Review saved · decisions recorded':status(f));}
+function simulateAssessment(){let f=getFile(openId);if(f.assessmentVersion>1)return;f.machineHistory.push({description:f.description,relevance:f.relevance,assessmentVersion:f.assessmentVersion,sourceVersion:f.sourceVersion});f.assessmentVersion=2;f.sourceVersion=2;f.description='A replacement copy includes planning discussion and a substantial routine maintenance appendix.';f.relevance='Moderate';f.explanation='The planning sections still match the collecting priorities, but the replacement source includes additional routine maintenance content. Revisit the earlier decision using the expanded evidence.';f.covered=10;f.total=10;f.excerpt='Replacement report — source version 2\n\nPages 1–6: campus access proposals and student consultation.\nPages 7–10: routine maintenance schedules and equipment checks.\n\nThe revised scope contains both collecting-priority material and routine operational detail.';f.history.push({type:'New machine assessment simulated',at:new Date().toISOString(),note:'Source v2 and assessment v2 added. Earlier human work preserved; reconfirmation requested.'});persist();renderPanel();refreshAfterReview();toast('Assessment updated. The earlier human review is preserved.');}
+function closePanel(){if(!openId)return;$('#reviewDialog').close();openId=null;if(page==='review')renderTable();window.scrollTo(0,listScroll);if($('.table-scroll'))$('.table-scroll').scrollLeft=listX;if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true});else if(lastFocus?.dataset?.open&&$('[data-open="'+lastFocus.dataset.open+'"]'))$('[data-open="'+lastFocus.dataset.open+'"]').focus({preventScroll:true});else $('#mainContent').focus({preventScroll:true});}
+function showEvidence(){const f=getFile(openId);$('#evidenceDialog').innerHTML=`<div class="flex between"><h2 id="evidenceTitle">Synthetic evidence excerpt</h2><button class="small" data-action="closeEvidence">Close excerpt</button></div><p class="small muted">${esc(f.filename)} · source v${f.sourceVersion}<br>Coverage · ${esc(coverageText(f))}</p><div class="excerpt">${esc(f.excerpt)}</div><p class="footnote">This excerpt is fictional and illustrates an evidence link. It is not a real archival document or a complete file viewer.</p>`;$('#evidenceDialog').showModal();}
+function runExport(outcome){const a=getAcc(exportAcc),files=accFiles(a.id),n=files.filter(resolved).length;if(completed(a))return;if(outcome==='succeeded'&&(n!==files.length||files.some(f=>f.draft))){toast('Resolve review decisions before a successful export simulation.');return;}a.exports.push({id:`SIM-${a.code}-${String(a.exports.length+1).padStart(3,'0')}`,outcome,at:new Date().toISOString(),reviewer:state.reviewer||'Sample archivist',resolved:n,total:files.length});persist();render();toast(outcome==='succeeded'?'Simulated export succeeded. Accession moved to completed work.':`Export ${outcome}. Accession remains active.`);}
+function downloadResults(id){const a=getAcc(id);if(!completed(a))return;const data={prototype:true,synthetic_data:true,notice:'Review-result simulation only. No records published, transferred, deleted, or access permissions changed.',accession:clone(a),files:accFiles(id).map(f=>({filename:f.filename,title:f.title,relevance:f.relevance,sensitivity:concernText(f),assessment_version:f.assessmentVersion,source_version:f.sourceVersion,priority_matches:matchesFor(f).map(([i,passage])=>({priority:priorityNames[f.accession][i],passage})),evidence_coverage:coverageText(f),review:f.review,history:f.history}))};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),aLink=document.createElement('a');aLink.href=url;aLink.download=`${a.code}_sample_review_results.json`;aLink.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Sample review results downloaded.');}
+document.addEventListener('click',e=>{const route=e.target.closest('[data-route]');if(route){navigate(route.dataset.route);return;}if(e.target.closest('[data-select]')||e.target.id==='selectPage')return;const op=e.target.closest('[data-open]');if(op){openPanel(op.dataset.open);return;}const row=e.target.closest('[data-file]');if(row){openPanel(row.dataset.file);return;}const exp=e.target.closest('[data-export]');if(exp){runExport(exp.dataset.export);return;}const b=e.target.closest('[data-action]');if(!b)return;const action=b.dataset.action;
+ if(action==='clearFilters'){resetFilters();render();}else if(action==='clearSelection'){selection.clear();renderTable();}else if(action==='prevPage'){pageNum--;renderTable();}else if(action==='nextPage'){pageNum++;renderTable();}else if(action==='chooseAcc'){chooseAcc(b.dataset.id);}else if(action==='exportCurrent'){exportAcc=acc;navigate('export');}else if(action==='reviewExportAcc'){chooseAcc(exportAcc);}else if(action==='viewExport'){exportAcc=b.dataset.id;navigate('export');}else if(action==='readyExport'){exportAcc='C';navigate('export');}else if(action==='completedRoute'){navigate('export','completed');}else if(action==='downloadResults'){downloadResults(exportAcc);}else if(action==='downloadCompleted'){downloadResults(b.dataset.id);}else if(action==='draftIntake'){navigate('intake');}else if(action==='closePanel'){closePanel();}else if(action==='prevFile'||action==='nextFile'){let ids=panelResultIds(),idx=ids.indexOf(openId)+(action==='nextFile'?1:-1);if(ids[idx]){openId=ids[idx];renderPanel();$('#panelTitle').focus({preventScroll:true});}}else if(action==='evidence'){showEvidence();}else if(action==='closeEvidence'){$('#evidenceDialog').close();}else if(action==='saveReview'){saveReview();}else if(action==='reconfirm'){saveReview(true);}else if(action==='simulateAssessment'){simulateAssessment();}});
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset.field){captureField(t);return;}if(t.id==='reviewer'||t.id==='panelReviewer'){state.reviewer=t.value;persist();const other=$(t.id==='reviewer'?'#panelReviewer':'#reviewer');if(other)other.value=t.value;return;}if(t.id==='search'){filters.search=t.value;pageNum=1;selection.clear();renderTable();}});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.field){captureField(t);return;}if(t.id==='accession'){acc=t.value;resetFilters();render();}else if(t.id==='exportAcc'){exportAcc=t.value;render();}else if(['type','relevance','concern','status','sort','attention'].includes(t.id)){filters[t.id]=t.id==='attention'?t.checked:t.value;pageNum=1;selection.clear();renderTable();}else if(t.id==='pageSize'){pageSize=Number(t.value);pageNum=1;renderTable();}else if(t.dataset.select){t.checked?selection.add(t.dataset.select):selection.delete(t.dataset.select);renderTable();}else if(t.id==='selectPage'){results().slice((pageNum-1)*pageSize,pageNum*pageSize).forEach(f=>t.checked?selection.add(f.id):selection.delete(f.id));renderTable();}});
+$('#reviewDialog').addEventListener('cancel',e=>{e.preventDefault();closePanel();});
+const cleanPrototype=(()=>{
+  const doc=document.documentElement.cloneNode(true);
+  doc.querySelectorAll('script[src]').forEach(el=>el.remove());
+  return '<!doctype html>\n'+doc.outerHTML;
+})();
+function downloadPrototype(){
+  const link=document.createElement('a'),url=URL.createObjectURL(new Blob([cleanPrototype],{type:'text/html;charset=utf-8'}));
+  link.href=url;link.download='Archives_Accession_Workbench.html';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+const initialLocation=routeFromLocation();
+if(initialLocation.name==='export'&&initialLocation.id==='completed')showRoute('export','completed');
+else{page=initialLocation.name;intakeRouteId=initialLocation.id;render();}
+</script></body></html>
