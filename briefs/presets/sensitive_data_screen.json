@@ -1,0 +1,13 @@
+{
+  "_README": "Defaults for purpose 'sensitive_data_screen'. A brief overrides any field it sets.",
+  "purpose": "sensitive_data_screen",
+  "keep": [
+    "Every file is in scope; the goal is to find personal and sensitive information, not to choose files."
+  ],
+  "drop": [],
+  "protect": [
+    "Social Security numbers, student IDs and grades, medical and health information, personnel and salary information, credentials and passwords, exact locations of sensitive sites, and images of minors."
+  ],
+  "model_budget": 0.2,
+  "keep_context": false
+}

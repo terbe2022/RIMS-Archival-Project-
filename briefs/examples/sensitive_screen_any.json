@@ -1,0 +1,6 @@
+{
+  "id": "SCREEN-2026-001",
+  "purpose": "sensitive_data_screen",
+  "title": "Screen a shared drive before it is opened to a wider group",
+  "about": "A department share about to be made readable by the whole college."
+}

@@ -1,0 +1,20 @@
+{
+  "_README": "Deterministic content categories for the semantic layer. Each category lists cue terms matched against a file's extracted text, title and path (lowercase, whole words or phrases). A file can carry several categories; the score is the share of cues found, capped. Edit freely: this is configuration, not code. A brief can point at a different file.",
+  "correspondence": ["dear", "sincerely", "regards", "thank you for your", "subject:", "from:", "to:", "cc:", "letter", "memo", "memorandum"],
+  "meeting_records": ["minutes", "agenda", "attendees", "present:", "action items", "motion", "approved unanimously", "meeting notes", "committee"],
+  "policy_procedure": ["policy", "procedure", "guideline", "effective date", "shall", "must comply", "handbook", "bylaws"],
+  "financial": ["invoice", "budget", "expenditure", "purchase order", "reimbursement", "payroll", "account", "fiscal year", "cost", "payment", "receipt"],
+  "personnel": ["personnel", "search committee", "candidate", "salary", "promotion", "tenure", "evaluation", "reprimand", "accommodation", "leave", "hiring", "offer letter"],
+  "student_records": ["student id", "uin", "grade", "gpa", "transcript", "enrollment", "roster", "petition", "academic integrity", "midterm", "final exam"],
+  "research_data": ["dataset", "data", "survey", "sample", "specimen", "observations", "variables", "analysis", "results", "methods", "measurement", "field notes"],
+  "publication": ["abstract", "introduction", "references", "doi", "journal", "manuscript", "submitted", "accepted", "preprint", "et al"],
+  "grant": ["grant", "proposal", "award", "principal investigator", "budget justification", "nsf", "nih", "funding", "progress report"],
+  "teaching": ["syllabus", "course", "lecture", "assignment", "learning objectives", "semester", "office hours", "rubric"],
+  "legal_contract": ["agreement", "contract", "hereby", "party", "parties", "indemnif", "terms and conditions", "deed of gift", "license", "memorandum of understanding"],
+  "collections_catalog": ["catalog", "accession", "object", "provenance", "condition report", "loan", "deaccession", "collection", "specimen"],
+  "exhibit_outreach": ["exhibit", "exhibition", "label copy", "gallery", "opening", "press release", "brochure", "visitors", "outreach", "newsletter"],
+  "oral_history": ["oral history", "interview", "interviewer", "transcript", "recorded"],
+  "forms": ["form", "signature", "date signed", "please print", "check one", "applicant", "employee signature"],
+  "personal": ["recipe", "vacation", "birthday", "family", "wedding", "kids", "groceries", "personal"],
+  "technical_system": ["config", "password", "server", "install", "log", "error", "debug", "version", "backup"]
+}

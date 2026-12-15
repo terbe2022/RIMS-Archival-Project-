@@ -1,0 +1,313 @@
+{
+  "_README": [
+    "Text and path cues for material that needs a person's judgment. Matching never decides on its own: it",
+    "raises a flag with the matched words so the brief's policy (restrict / warn / redact / open) can apply.",
+    "Each category has two lists, following the rule the vision prompt uses for images:",
+    "  contains : words that show the file HOLDS the material (a burial record, a payroll sheet)",
+    "  topic    : words that show the file is ABOUT the subject (a syllabus on NAGPRA law)",
+    "A cue is strong when it has a 'contains' word plus any second cue, or when a file we could not read is",
+    "named or filed with a 'contains' word. Topic words alone give a weak cue, which goes to review, not restriction.",
+    "Entries starting with 're:' are regular expressions (case-insensitive). Descriptive terms only, no slurs.",
+    "Single-cue categories (credentials, marked_restricted): one 'contains' match is enough, because one leaked password or one CONFIDENTIAL header is already the finding.",
+    "Code files (py, ipynb, r, ...) are checked for credentials only: variable names like i9 or w4 are not records. Files named blank/template/sample/example get weak cues only, since a blank W-4 holds no one's data."
+  ],
+  "human_remains": {
+    "contains": [
+      "human remains",
+      "ancestral remains",
+      "skeletal remains",
+      "burial",
+      "burials",
+      "cranium",
+      "crania",
+      "skull",
+      "skeleton",
+      "interment",
+      "mni",
+      "osteolog",
+      "funerary",
+      "grave"
+    ],
+    "topic": [
+      "bioarchaeology",
+      "mortuary",
+      "remains"
+    ]
+  },
+  "indigenous_cultural": {
+    "contains": [
+      "funerary object",
+      "funerary objects",
+      "sacred object",
+      "sacred objects",
+      "cultural patrimony",
+      "medicine bundle",
+      "pipe bag",
+      "pipe bags",
+      "ceremonial",
+      "confidential at the request",
+      "nation has asked"
+    ],
+    "topic": [
+      "nagpra",
+      "tribal",
+      "tribe",
+      "thpo",
+      "repatriation",
+      "consultation",
+      "native american",
+      "indigenous"
+    ]
+  },
+  "racialized_content": {
+    "contains": [
+      "blackface",
+      "minstrel",
+      "minstrelsy",
+      "racial caricature",
+      "mascot"
+    ],
+    "topic": [
+      "segregat",
+      "jim crow",
+      "racist",
+      "stereotype"
+    ]
+  },
+  "hate_symbol": {
+    "contains": [
+      "swastika",
+      "ku klux klan",
+      "kkk",
+      "cross burn",
+      "cross was burned",
+      "white power",
+      "noose"
+    ],
+    "topic": [
+      "nazi",
+      "hate crime",
+      "extremis"
+    ]
+  },
+  "graphic_violence": {
+    "contains": [
+      "bleeding",
+      "massacre",
+      "corpse",
+      "dead bodies",
+      "lynching",
+      "gunshot wound"
+    ],
+    "topic": [
+      "injured",
+      "wounded",
+      "killed",
+      "shooting",
+      "assault",
+      "violence"
+    ]
+  },
+  "nudity": {
+    "contains": [
+      "nude",
+      "nudity",
+      "naked",
+      "unclothed"
+    ],
+    "topic": [
+      "life drawing",
+      "figure study"
+    ]
+  },
+  "medical": {
+    "contains": [
+      "patient name",
+      "patient:",
+      "diagnosis",
+      "dx:",
+      "mrn",
+      "medical record number",
+      "prescription",
+      "chart no",
+      "clinical photograph",
+      "health record",
+      "student health",
+      "chest x-ray",
+      "xray chest",
+      "chest xray",
+      "student health"
+    ],
+    "topic": [
+      "patient",
+      "radiograph",
+      "x-ray",
+      "clinical",
+      "surgery",
+      "treatment",
+      "medical",
+      "allergy",
+      "xray",
+      "sick",
+      "doctor",
+      "appointment",
+      "hospital"
+    ]
+  },
+  "sensitive_location": {
+    "contains": [
+      "site location",
+      "utm",
+      "northing",
+      "easting",
+      "latitude",
+      "longitude",
+      "gps",
+      "do not publish location",
+      "re:\\b\\d{1,2}[a-z]{2}\\d{1,4}\\b",
+      "decimallatitude",
+      "decimallongitude",
+      "re:\\blat(?:itude)?\\s*[,:\\t]\\s*-?\\d{1,2}\\.\\d{3,}",
+      "re:-?\\d{1,2}\\.\\d{4,}\\s*,\\s*-?\\d{1,3}\\.\\d{4,}",
+      "<trkpt",
+      "<wpt"
+    ],
+    "topic": [
+      "lidar",
+      "site map",
+      "survey",
+      "township",
+      "coordinates"
+    ]
+  },
+  "minor_child": {
+    "contains": [
+      "camper",
+      "guardian signature",
+      "parent signature",
+      "minor child",
+      "re:\\bage (?:[2-9]|1[0-7])\\b",
+      "summer camp"
+    ],
+    "topic": [
+      "child",
+      "children",
+      "kids",
+      "youth program",
+      "elementary",
+      "kindergarten",
+      "daycare"
+    ]
+  },
+  "hr_personnel": {
+    "contains": [
+      "reprimand",
+      "disciplinary",
+      "payroll",
+      "salary",
+      "salaries",
+      "performance evaluation",
+      "i-9",
+      "i9",
+      "w-4",
+      "w4",
+      "termination",
+      "grievance",
+      "fmla",
+      "background check",
+      "pay rate",
+      "hourly rate",
+      "search committee",
+      "candidates interviewed",
+      "deliberations",
+      "references raised",
+      "offer letter"
+    ],
+    "topic": [
+      "personnel",
+      "employee",
+      "evaluation",
+      "hiring",
+      "equity review"
+    ]
+  },
+  "ferpa_student": {
+    "contains": [
+      "student id",
+      "uin",
+      "gpa",
+      "transcript",
+      "grades",
+      "grade report",
+      "student worker",
+      "student employee",
+      "student_id",
+      "student health",
+      "letter of recommendation",
+      "prelim exam",
+      "preliminary exam",
+      "qualifying exam",
+      "grad application",
+      "advising notes"
+    ],
+    "topic": [
+      "student",
+      "students",
+      "enrollment",
+      "roster",
+      "course",
+      "academic integrity"
+    ]
+  },
+  "credentials": {
+    "contains": [
+      "password",
+      "passwd",
+      "pwd:",
+      "login:",
+      "api key",
+      "api_key",
+      "secret key",
+      "private key",
+      "ssh-rsa",
+      "connection string",
+      "passphrase",
+      "wifi",
+      "wi-fi",
+      "re:\\b[\\w.-]{3,}\\s*/\\s*[\\w#!$%&@.-]*[#!$%&@][\\w#!$%&@.-]*"
+    ],
+    "topic": [
+      "credentials",
+      "admin account",
+      "server"
+    ]
+  },
+  "marked_restricted": {
+    "contains": [
+      "restricted",
+      "confidential",
+      "do not distribute",
+      "privileged",
+      "not for publication"
+    ],
+    "topic": []
+  },
+  "financial_personal": {
+    "contains": [
+      "form 8283",
+      "tax id",
+      "taxpayer",
+      "appraised value",
+      "bank account",
+      "routing number",
+      "credit card",
+      "card number",
+      "account number"
+    ],
+    "topic": [
+      "appraisal",
+      "donor information",
+      "invoice"
+    ]
+  }
+}

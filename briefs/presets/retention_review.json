@@ -1,0 +1,18 @@
+{
+  "_README": "Defaults for purpose 'retention_review'. A brief overrides any field it sets.",
+  "purpose": "retention_review",
+  "keep": [
+    "Records with continuing administrative, legal, fiscal or historical value.",
+    "Final versions of policies, minutes, contracts and reports."
+  ],
+  "drop": [
+    "Transitory material: reminders, scheduling, out-of-office and routine notices.",
+    "Duplicates and superseded drafts.",
+    "Records past their retention period with no historical value."
+  ],
+  "protect": [
+    "Personnel, student, medical and legal-hold material is never proposed for disposition without review."
+  ],
+  "model_budget": 0.1,
+  "keep_context": true
+}

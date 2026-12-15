@@ -1,0 +1,13 @@
+{
+  "_README": "Defaults for purpose 'archival_accession'. A brief overrides any field it sets.",
+  "purpose": "archival_accession",
+  "keep": [],
+  "drop": [
+    "Operating-system files, application caches and installers.",
+    "Duplicate copies of the same file."
+  ],
+  "protect": [],
+  "appraisal_ruleset": null,
+  "model_budget": 0.15,
+  "keep_context": true
+}

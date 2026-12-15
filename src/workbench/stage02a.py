@@ -112,15 +112,30 @@ _CONFLICT_RE = re.compile(
     r"(conflicted copy|\(\d+\)|\bcopy\b|\.\w{2,4} \d+$|~\d+$)", re.IGNORECASE)
 
 
+_HOLDING_RE = re.compile(r"(^|/)(desktop[ _-]?dump|downloads?|temp|tmp|to[ _-]?sort|misc|new folder|"
+                         r"old|backup|copies|duplicates|unsorted|inbox)(/|$)")
+_DEVICE_NAME_RE = re.compile(r"^(scan|img|dsc|dscn|pict|image|photo|document|doc|untitled|copy of)[ _-]?\d*\b", re.I)
+
+
 def _canonical_rank(row: dict) -> tuple:
     """
     Order candidates for "which of these identical files is the original".
     Clean names first, then shallowest, then alphabetical for determinism.
     """
     name = row.get("filename") or ""
+    path = (row.get("path_norm") or "").lower()
     return (
         1 if _CONFLICT_RE.search(name) else 0,
         1 if row.get("s01_ext_mismatch") else 0,
+        # A copy in a holding area (Desktop_dump, Downloads, "to sort") or with
+        # a device-generated name (scan0007, IMG_1234) is the stray, not the
+        # original: the creator's organised, descriptively named copy wins
+        # even when it sits deeper.
+        1 if _HOLDING_RE.search(path) else 0,
+        1 if _DEVICE_NAME_RE.match(name) else 0,
+        # Then the oldest copy: the original predates its copies. Unknown
+        # dates sort last rather than first.
+        str(row.get("mtime") or "9999"),
         row.get("depth", 0),
         row.get("path_norm") or "",
     )
@@ -177,27 +192,64 @@ def dhash256(path: str | Path) -> int | None:
     return bits
 
 
-def near_duplicates(rows: list[dict], threshold: int = DHASH_THRESHOLD) -> int:
+def image_signature(path: str | Path) -> tuple[float, tuple] | None:
+    """Aspect ratio and a coarse mean colour: cheap checks a dhash match must also pass."""
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            aspect = im.width / max(1, im.height)
+            small = im.convert("RGB").resize((1, 1))
+            return aspect, small.getpixel((0, 0))
+    except Exception:
+        return None
+
+
+def near_duplicates(rows: list[dict], threshold: int = DHASH_THRESHOLD,
+                    exclude: bool = False) -> int:
     """
     Flag perceptual near-duplicates among rows that already have a dhash.
+
+    A near match is a question for a person, not a disposal: by default the
+    later file gets s02_near_duplicate_of and goes to review, and neither copy
+    is excluded. Two failures found in review (Gauri, Dec 2026) drove this:
+    specimen photos shot on the same layout matched each other, and the
+    canonical copy of an exact-duplicate pair was then excluded as a "near
+    duplicate" of an unrelated image, so both copies of a photograph left.
+
+    A dhash match now also needs the same aspect ratio (within 3%) and a close
+    mean colour, which separates same-layout different-subject shots far more
+    often than tightening the bit threshold does. Files that are the canonical
+    copy of an exact-duplicate group are never marked.
+
+    exclude=True restores the old behaviour (exclusion) for callers that want it.
 
     Pairwise within an accession. At sample scale that is fine; at 12,000
     images it wants BK-tree bucketing, which is a change of data structure and
     not of threshold.
     """
+    canonical = {r.get("duplicate_of") for r in rows if r.get("duplicate_of")}
     imgs = [r for r in rows if r.get("_dhash") is not None and not r.get("duplicate_of")]
     imgs.sort(key=lambda r: r.get("path_norm") or "")
     n = 0
     for i, a in enumerate(imgs):
-        if a.get("duplicate_of"):
+        if a.get("s02_near_duplicate_of"):
             continue
         for b in imgs[i + 1:]:
-            if b.get("duplicate_of"):
+            if b.get("s02_near_duplicate_of") or b.get("file_uid") in canonical:
                 continue
-            if bin(a["_dhash"] ^ b["_dhash"]).count("1") <= threshold:
+            if bin(a["_dhash"] ^ b["_dhash"]).count("1") > threshold:
+                continue
+            sa, sb = a.get("_imgsig"), b.get("_imgsig")
+            if sa and sb:
+                if abs(sa[0] - sb[0]) / max(sa[0], sb[0]) > 0.03:
+                    continue
+                if sum(abs(x - y) for x, y in zip(sa[1], sb[1])) > 36:
+                    continue
+            b["s02_near_duplicate_of"] = a["file_uid"]
+            if exclude:
                 b["duplicate_of"] = a["file_uid"]
                 b["s02_structural_exclusion"] = "near_duplicate_image"
-                n += 1
+            n += 1
     return n
 
 
@@ -286,7 +338,7 @@ def reduction_report(rows: list[dict], nsrl: NSRL) -> dict:
 
 
 def run(rows: list[dict], accession: dict, nsrl: NSRL | None = None,
-        do_images: bool = True) -> dict:
+        do_images: bool = True, exclude_near: bool = False) -> dict:
     """Structural, then dupes, then rules, then the number."""
     nsrl = nsrl or NSRL()
     for r in rows:
@@ -301,7 +353,8 @@ def run(rows: list[dict], accession: dict, nsrl: NSRL | None = None,
             if r.get("s01_puid") in {"fmt/43", "fmt/11", "fmt/353", "fmt/3", "fmt/4"} \
                     and not r.get("duplicate_of"):
                 r["_dhash"] = dhash256(r["path_raw"])
-        near = near_duplicates(rows)
+                r["_imgsig"] = image_signature(r["path_raw"])
+        near = near_duplicates(rows, exclude=exclude_near)
 
     rules = apply_rules(rows, accession)
     report = reduction_report(rows, nsrl)
@@ -310,4 +363,5 @@ def run(rows: list[dict], accession: dict, nsrl: NSRL | None = None,
     report["rules"] = rules
     for r in rows:
         r.pop("_dhash", None)
+        r.pop("_imgsig", None)
     return report

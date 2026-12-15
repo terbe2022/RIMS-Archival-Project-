@@ -1,0 +1,162 @@
+// app.js — shared by queue.html and workbench.html.
+// Every panel is one function in PANELS, switched on and ordered by features.json.
+// Every control carries a data-testid so QA can drive both interfaces the same way.
+
+export const state = { features: null, run: null, reviewer: localStorage.getItem("reviewer") || "" };
+
+export async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  const ct = r.headers.get("Content-Type") || "";
+  const body = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) throw new Error((body && body.error) || `HTTP ${r.status}`);
+  return body;
+}
+
+export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const tag = (t, cls = "") => `<span class="tag ${cls}">${esc(t)}</span>`;
+const IMG = ["jpg", "jpeg", "png", "gif", "webp", "bmp"];
+
+export async function boot() {
+  state.features = await api("/api/features");
+  const runs = await api("/api/runs");
+  const sel = document.querySelector("[data-testid=run-select]");
+  sel.innerHTML = runs.map((r) => `<option value="${esc(r.run)}">${esc(r.run)} · ${esc(r.title || "")} (${r.files ?? "?"})</option>`).join("");
+  const wanted = new URLSearchParams(location.search).get("run") || localStorage.getItem("run");
+  if (wanted && runs.some((r) => r.run === wanted)) sel.value = wanted;
+  state.run = sel.value;
+  const who = document.querySelector("[data-testid=reviewer]");
+  who.value = state.reviewer;
+  who.addEventListener("change", () => { state.reviewer = who.value.trim(); localStorage.setItem("reviewer", state.reviewer); });
+  return { runs, sel };
+}
+
+export function panelsFor(ui) {
+  return state.features.panels.filter((p) => p.on && p.ui.includes(ui));
+}
+
+// ------------------------------------------------------------------ panels --
+export const PANELS = {
+  preview(f, run) {
+    const t = f.triage, ext = (f.semantic?.extension || "").toLowerCase();
+    const src = `/api/runs/${encodeURIComponent(run)}/files/${t.file_uid}/content`;
+    if (IMG.includes(ext)) return `<img class="preview" data-testid="preview-image" src="${src}" alt="">`;
+    if (ext === "pdf") return `<iframe class="preview" data-testid="preview-pdf" src="${src}" sandbox></iframe>`;
+    if (["txt", "md", "csv", "tsv", "json", "eml", "log", "xml"].includes(ext))
+      return `<pre data-testid="preview-text" data-src="${src}">loading…</pre>`;
+    return `<p class="muted" data-testid="preview-none">No preview for .${esc(ext)}. Extracted text:</p>
+            <pre>${esc((f.semantic?.summary || "").slice(0, 1500))}</pre>`;
+  },
+  pipeline_call(f) {
+    const t = f.triage;
+    return `<div data-testid="pipeline-call">${tag(t.bucket, "b-" + t.bucket)} ${tag("access: " + t.access)} ${tag("relevance: " + t.band)} ${tag("score " + Number(t.score).toFixed(2))}
+      ${(t.flags || []).map((x) => tag(x)).join("")}<p>${esc(t.why)}</p></div>`;
+  },
+  description(f) {
+    const s = f.semantic || {};
+    return `<div data-testid="description"><b>${esc(s.title)}</b> <span class="muted">(${esc(s.title_source)})</span>
+      <p>${esc(s.summary)}</p><div>${(s.keywords || []).map((k) => tag(k)).join("")}</div>
+      <div>${(s.categories || []).map((c) => tag(c.category)).join("")}</div>
+      <p class="muted">read: ${esc(s.understood)}${s.needs ? " · needs " + esc(s.needs) : ""}${s.years ? " · years " + s.years.join("–") : ""}</p></div>`;
+  },
+  sensitivity(f) {
+    const cues = f.semantic?.sensitivity || [];
+    if (!cues.length) return `<p class="muted" data-testid="sensitivity-none">No sensitivity cues.</p>`;
+    return `<table data-testid="sensitivity">${cues.map((c) => `<tr><td>${tag(c.category)}</td><td>${esc(c.strength)}</td>
+      <td>${esc((c.cues || []).join(", "))}</td><td class="muted">${esc(c.evidence)}</td></tr>`).join("")}</table>`;
+  },
+  model_output(f) {
+    const m = f.semantic?.model;
+    if (!m || !m.output) return `<p class="muted" data-testid="model-none">No model has described this file.</p>`;
+    const o = m.output;
+    return `<div data-testid="model-output"><b>${esc(o.title)}</b> ${tag(m.telemetry?.model || "model")}
+      <p>${esc(o.description)}</p>${o.sensitive_category && o.sensitive_category !== "none" ? tag("model says: " + o.sensitive_category, "b-restricted") : ""}
+      <p class="muted">${esc(o.sensitive_rationale || "")} ${o.uncertain ? "· model unsure" : ""}</p></div>`;
+  },
+  pii(f, run) {
+    const p = f.semantic?.pii || {};
+    if (!p.contains_pii && !(p.indirect || []).length) return `<p class="muted" data-testid="pii-none">No identifiers found.</p>`;
+    const fields = (p.fields || []).map((x) => `<tr><td>${esc(x.type)}</td><td>${esc(x.field || "—")}</td><td class="muted">${x.start}–${x.end}</td></tr>`).join("");
+    return `<div data-testid="pii">${(p.direct || []).map((d) => tag(d, "b-restricted")).join("")}${(p.indirect || []).map((d) => tag(d)).join("")}
+      ${p.form_with_pii ? tag("form with identifiers", "b-restricted") : ""}<table>${fields}</table>
+      <button data-testid="show-redacted" data-run="${esc(run)}" data-uid="${f.triage.file_uid}">Show redacted copy</button><pre data-testid="redacted" hidden></pre></div>`;
+  },
+  context(f) {
+    const t = f.triage;
+    return `<div data-testid="context">${t.pulled_in_by ? `<p>Kept because of <b>${esc(t.pulled_in_by)}</b></p>` : `<p class="muted">Not pulled in by another file.</p>`}
+      <p class="muted">Folder: ${esc(t.folder)}</p></div>`;
+  },
+  facts(f) {
+    const s = f.semantic || {};
+    return `<pre data-testid="facts">${esc(JSON.stringify({ format: s.format, handler: s.handler, size_bytes: s.size_bytes, dates_found: s.dates_found, ...s.facts }, null, 1))}</pre>`;
+  },
+  history(f) {
+    if (!f.history?.length) return `<p class="muted" data-testid="history-none">No decisions yet.</p>`;
+    return `<table data-testid="history">${f.history.map((h) => `<tr><td>${esc(h.at)}</td><td>${esc(h.reviewer)}</td><td>${tag(h.decision)}</td><td>${esc(h.relevance)}</td><td>${esc((h.sensitivity || []).join(", "))}</td><td>${esc(h.note)}</td></tr>`).join("")}</table>`;
+  },
+  label_fields(f) {
+    const last = f.history?.[f.history.length - 1] || {};
+    const sens = ["none", "human_remains", "indigenous_cultural", "racialized_content", "hate_symbol", "graphic_violence", "nudity", "medical",
+      "sensitive_location", "minor_child", "hr_personnel", "ferpa_student", "credentials", "financial_personal", "pii_ssn", "pii_contact", "other"];
+    return `<div data-testid="labels">
+      <label>Relevance <select data-testid="label-relevance"><option value=""></option>${["high", "moderate", "low", "none"].map((r) => `<option ${last.relevance === r ? "selected" : ""}>${r}</option>`).join("")}</select></label>
+      <div data-testid="label-sensitivity">${sens.map((s) => `<label class="tag"><input type="checkbox" value="${s}" ${(last.sensitivity || []).includes(s) ? "checked" : ""}> ${s}</label>`).join("")}</div></div>`;
+  },
+};
+
+export async function renderDetail(el, run, uid, ui) {
+  const f = await api(`/api/runs/${encodeURIComponent(run)}/files/${uid}`);
+  el.innerHTML = `<h2 data-testid="detail-path" style="font-size:15px">${esc(f.triage.path)}</h2>` +
+    panelsFor(ui).map((p) => `<section class="panel" data-testid="panel-${p.id}"><h3>${esc(p.title)}</h3>${PANELS[p.id](f, run)}</section>`).join("") +
+    decisionBar(f);
+  const pre = el.querySelector("[data-testid=preview-text]");
+  if (pre) fetch(pre.dataset.src).then((r) => r.text()).then((t) => (pre.textContent = t.slice(0, 20000)));
+  const btn = el.querySelector("[data-testid=show-redacted]");
+  if (btn) btn.onclick = async () => {
+    const out = el.querySelector("[data-testid=redacted]");
+    try { out.textContent = (await api(`/api/runs/${encodeURIComponent(run)}/files/${uid}/redacted`)).text; } catch (e) { out.textContent = e.message; }
+    out.hidden = false;
+  };
+  return f;
+}
+
+function decisionBar(f) {
+  const keys = Object.fromEntries(Object.entries(state.features.shortcuts).map(([k, v]) => [v, k]));
+  return `<section class="panel" data-testid="decision-bar"><h3>Decision</h3><div class="decide">${state.features.decisions.map((d) =>
+    `<button data-testid="decide-${d}" data-decision="${d}">${keys[d] ? `<u>${keys[d]}</u> ` : ""}${d.replace("_", " ")}</button>`).join("")}</div>
+    <input data-testid="decision-note" placeholder="note (optional)" style="width:100%">
+    <div class="status" data-testid="decision-status"></div></section>`;
+}
+
+export async function submitDecision(el, run, uid, decision, ui) {
+  const rel = el.querySelector("[data-testid=label-relevance]");
+  const sens = [...el.querySelectorAll("[data-testid=label-sensitivity] input:checked")].map((i) => i.value);
+  const body = { file_uid: uid, decision, relevance: rel ? rel.value : "", sensitivity: sens,
+    note: el.querySelector("[data-testid=decision-note]")?.value || "", reviewer: state.reviewer, ui };
+  const status = el.querySelector("[data-testid=decision-status]");
+  try {
+    const saved = await api(`/api/runs/${encodeURIComponent(run)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    status.textContent = `saved: ${saved.decision}${saved.agrees_with_pipeline ? " (agrees with pipeline)" : " (differs from pipeline)"}`;
+    status.className = "status";
+    return saved;
+  } catch (e) {
+    status.textContent = e.message; status.className = "status err";
+    throw e;
+  }
+}
+
+export function wireDecisions(el, getCtx, after) {
+  el.addEventListener("click", async (ev) => {
+    const b = ev.target.closest("[data-decision]");
+    if (!b) return;
+    const { run, uid, ui } = getCtx();
+    try { const s = await submitDecision(el, run, uid, b.dataset.decision, ui); after && after(s); } catch (_) { /* shown in status */ }
+  });
+  document.addEventListener("keydown", async (ev) => {
+    if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
+    const d = state.features.shortcuts[ev.key];
+    if (!d) return;
+    const { run, uid, ui } = getCtx();
+    if (!uid) return;
+    try { const s = await submitDecision(el, run, uid, d, ui); after && after(s); } catch (_) { /* shown */ }
+  });
+}

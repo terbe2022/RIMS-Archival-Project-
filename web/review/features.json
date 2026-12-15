@@ -1,0 +1,23 @@
+{
+  "_README": [
+    "Which panels each review interface shows, in order. Turn a feature off with \"on\": false; no code change.",
+    "A panel is a function in app.js PANELS. Adding a feature = one function there + one entry here + one API test.",
+    "ui lists where it appears: queue (one file at a time, Gauri's flow) and/or workbench (folders, list, detail)."
+  ],
+  "decisions": ["keep", "keep_context", "restrict", "warn", "redact", "leave", "exclude", "unsure"],
+  "shortcuts": {"1": "keep", "2": "restrict", "3": "warn", "4": "redact", "5": "leave", "6": "exclude", "7": "unsure", "8": "keep_context"},
+  "panels": [
+    {"id": "preview",        "on": true,  "ui": ["queue", "workbench"], "title": "Preview"},
+    {"id": "pipeline_call",  "on": true,  "ui": ["queue", "workbench"], "title": "Pipeline suggestion"},
+    {"id": "description",    "on": true,  "ui": ["queue", "workbench"], "title": "Description"},
+    {"id": "sensitivity",    "on": true,  "ui": ["queue", "workbench"], "title": "Sensitivity evidence"},
+    {"id": "model_output",   "on": true,  "ui": ["queue", "workbench"], "title": "Model output"},
+    {"id": "pii",            "on": true,  "ui": ["workbench"],          "title": "Personal identifiers"},
+    {"id": "context",        "on": true,  "ui": ["workbench"],          "title": "Kept with / context"},
+    {"id": "facts",          "on": true,  "ui": ["workbench"],          "title": "File facts"},
+    {"id": "history",        "on": true,  "ui": ["queue", "workbench"], "title": "Decision history"},
+    {"id": "label_fields",   "on": true,  "ui": ["queue", "workbench"], "title": "Labels (relevance, sensitivity)"}
+  ],
+  "workbench": {"folder_tree": true, "filters": true, "page_size": 200},
+  "queue": {"default_filter": {"bucket": "restricted,review,unread,keep_with_warning,redact_then_release", "decided": "no"}}
+}

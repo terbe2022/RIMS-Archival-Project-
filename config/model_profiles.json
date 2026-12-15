@@ -1,0 +1,47 @@
+{
+  "_README": [
+    "Model profiles for the triage pipeline. Pick one with --model-profile or a brief's model_profile.",
+    "Every role is optional: a role with no model falls back to the deterministic path, and the run",
+    "says so. 'offline' is the default and calls nothing. Remote profiles (remote: true) also need",
+    "--allow-remote on the command line, so a run can never reach an outside endpoint by accident.",
+    "Keys are read from key_file at call time and never printed or written to output.",
+    "Open-weight models only. Swapping a model is a one-line change here, not a code change."
+  ],
+  "offline": {
+    "kind": "none",
+    "remote": false,
+    "roles": {}
+  },
+  "server_vllm": {
+    "kind": "openai",
+    "remote": false,
+    "base_url": "http://127.0.0.1:8100/v1",
+    "roles": {
+      "text":   {"model": "Qwen/Qwen3-8B", "num_predict": 700},
+      "vision": {"model": "Qwen/Qwen3-VL-8B-Instruct", "num_predict": 700}
+    }
+  },
+  "ollama_local": {
+    "kind": "ollama",
+    "remote": false,
+    "base_url": "http://127.0.0.1:11434",
+    "roles": {
+      "text":   {"model": "qwen3:8b"},
+      "vision": {"model": "qwen2.5vl:7b"}
+    }
+  },
+  "lumen": {
+    "kind": "openai",
+    "remote": true,
+    "base_url": "https://lumen.computes.illinois.edu/v1",
+    "key_file": "~/.secrets/lumen.key",
+    "chat_template_kwargs": {"enable_thinking": false},
+    "structured_output": "response_format",
+    "roles": {
+      "text":   {"model": "gemma-4-31b-it", "num_predict": 900},
+      "vision": {"model": "gemma-4-31b-it", "num_predict": 900},
+      "judge":  {"model": "nemotron-3-super-120b-a12b", "num_predict": 900}
+    },
+    "_note": "Base URL and model ids are placeholders taken from the Nov 2026 setup notes; confirm against the live Lumen model list before use. Real archival material may not be sent to Lumen without the sponsors' written approval; synthetic accessions only until then."
+  }
+}
