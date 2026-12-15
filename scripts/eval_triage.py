@@ -44,15 +44,11 @@ def pct(a: int, b: int) -> str:
     return f"{a}/{b} ({a / b:.0%})" if b else "n/a"
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--run", required=True)
-    ap.add_argument("--labels", required=True)
-    ap.add_argument("--json", help="write metrics here")
-    args = ap.parse_args()
-    run = load_run(Path(args.run))
-    labels = [json.loads(l) for l in open(args.labels, encoding="utf-8") if l.strip()]
+def score(run: dict, labels: list) -> dict:
+    """Score run rows (path -> triage row) against answer-key records.
 
+    Returns the metrics dict plus an "issues" dict of lists (path first),
+    so other tools (the review server) can reuse the same rules."""
     m = Counter()
     lost, missed_restrict, false_restrict, wrong_excl, nonsens_restrict = [], [], [], [], []
     conf = defaultdict(Counter)
@@ -139,6 +135,24 @@ def main() -> int:
         "unread_waiting_for_model": m["unread"],
         "relevance_x_bucket": {k: dict(v) for k, v in conf.items()},
     }
+    metrics["issues"] = {"lost": lost, "missed_restrict": missed_restrict,
+                         "restricted_not_sensitive": nonsens_restrict, "wrongly_excluded": wrong_excl}
+    return metrics
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run", required=True)
+    ap.add_argument("--labels", required=True)
+    ap.add_argument("--json", help="write metrics here")
+    args = ap.parse_args()
+    run = load_run(Path(args.run))
+    labels = [json.loads(l) for l in open(args.labels, encoding="utf-8") if l.strip()]
+    metrics = score(run, labels)
+    issues = metrics.pop("issues")
+    lost, missed_restrict = issues["lost"], issues["missed_restrict"]
+    nonsens_restrict, wrong_excl = issues["restricted_not_sensitive"], issues["wrongly_excluded"]
+    conf = metrics["relevance_x_bucket"]
     print(json.dumps({k: v for k, v in metrics.items() if k != "relevance_x_bucket"}, indent=2))
     print("\nrelevance label x bucket:")
     buckets = sorted({b for v in conf.values() for b in v})

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Triage workbench</title>
+<link rel="stylesheet" href="app.css">
+<style>
+  .cols { display: grid; grid-template-columns: 260px 1fr 520px; height: calc(100vh - 50px); }
+  .cols > div { overflow: auto; padding: 6px 10px; border-right: 1px solid #ddd; }
+  .fold { padding: 2px 0; cursor: pointer; } .fold.sel { font-weight: bold; }
+</style></head>
+<body>
+<!-- UI 2: hybrid. Folder roll-up (left), filterable list (middle), Gauri's review card as the detail pane (right). -->
+<header>
+  <h1>Triage workbench</h1>
+  <select data-testid="run-select"></select>
+  <select data-testid="filter-bucket"><option value="">all buckets</option></select>
+  <select data-testid="filter-access"><option value="">any access</option><option>restricted</option><option>warn</option><option>redact</option><option>open</option></select>
+  <select data-testid="filter-flag"><option value="">any flag</option><option>needs_vision</option><option>contains_pii</option><option>form_with_pii</option><option>near_duplicate</option><option>route_human</option><option>expand_container</option></select>
+  <select data-testid="filter-decided"><option value="">decided or not</option><option value="no">undecided</option><option value="yes">decided</option></select>
+  <input data-testid="filter-q" placeholder="search path, title, summary" size="24">
+  <input data-testid="reviewer" placeholder="your name" size="10">
+  <span data-testid="summary" class="muted"></span>
+  <a data-testid="score-link" href="#">answer key</a> <a data-testid="export" href="#">export labels</a> <a href="queue.html">queue</a>
+</header>
+<div class="cols">
+  <div data-testid="folders"></div>
+  <div><table data-testid="file-list"><thead><tr><th>file</th><th>bucket</th><th>access</th><th>score</th><th>decided</th></tr></thead><tbody></tbody></table>
+       <p data-testid="list-count" class="muted"></p></div>
+  <div data-testid="detail"><p class="muted">Pick a file.</p></div>
+</div>
+<script type="module">
+import { state, api, esc, boot, renderDetail, wireDecisions } from "./app.js";
+const BUCKETS = ["restricted","keep_with_warning","redact_then_release","keep_core","keep_context","review","unread","low_value","exclude_duplicate","exclude_system"];
+const $ = (t) => document.querySelector(`[data-testid=${t}]`);
+let folder = "", selected = null;
+BUCKETS.forEach((b) => $("filter-bucket").insertAdjacentHTML("beforeend", `<option>${b}</option>`));
+async function loadRun() {
+  localStorage.setItem("run", state.run);
+  $("export").href = `/api/runs/${encodeURIComponent(state.run)}/export.csv`;
+  await refreshSummary();
+  if (state.features.workbench.folder_tree) {
+    const fs = await api(`/api/runs/${encodeURIComponent(state.run)}/folders`);
+    fs.sort((a, b) => a.folder.localeCompare(b.folder));
+    $("folders").innerHTML = `<div class="fold ${folder ? "" : "sel"}" data-folder="">(all folders)</div>` + fs.map((f) => {
+      const depth = f.folder === "." ? 0 : f.folder.split("/").length - 1;
+      return `<div class="fold ${f.folder === folder ? "sel" : ""}" data-folder="${esc(f.folder)}" style="padding-left:${depth * 12}px" data-testid="folder-${esc(f.folder)}">
+        ${esc(f.folder.split("/").pop())} <span class="muted">${f.files} · ${Math.round(f.keep_share * 100)}% kept${+f.restricted ? " · " + f.restricted + " restr." : ""}</span></div>`;
+    }).join("");
+  }
+  loadList();
+}
+async function refreshSummary() {
+  const s = await api(`/api/runs/${encodeURIComponent(state.run)}/summary`);
+  $("summary").textContent = `${s.files} files · ${s.decided} decided` + (s.agreement != null ? ` · ${Math.round(s.agreement * 100)}% agree with pipeline` : "");
+}
+async function loadList() {
+  const qs = new URLSearchParams({ limit: state.features.workbench.page_size });
+  for (const [k, t] of [["bucket", "filter-bucket"], ["access", "filter-access"], ["flag", "filter-flag"], ["decided", "filter-decided"], ["q", "filter-q"]])
+    if ($(t).value) qs.set(k, $(t).value);
+  if (folder) qs.set("folder", folder);
+  const r = await api(`/api/runs/${encodeURIComponent(state.run)}/files?${qs}`);
+  $("file-list").querySelector("tbody").innerHTML = r.items.map((x) => `<tr data-uid="${x.file_uid}" class="${x.file_uid === selected ? "sel" : ""}" data-testid="row-${x.file_uid}">
+    <td>${esc(x.path)}<div class="muted">${esc(x.title || "")}</div></td><td><span class="tag b-${x.bucket}">${x.bucket}</span></td>
+    <td>${x.access}</td><td>${(+x.score).toFixed(2)}</td><td>${x.decision || ""}</td></tr>`).join("");
+  $("list-count").textContent = `${r.items.length} of ${r.total} shown`;
+}
+async function showScore() {
+  selected = null;
+  const el = $("detail");
+  let m;
+  try { m = await api(`/api/runs/${encodeURIComponent(state.run)}/score`); }
+  catch (e) { el.innerHTML = `<p class="muted" data-testid="score-none">No answer key for this run.</p>`; return; }
+  const pctv = (v) => (v == null ? "n/a" : typeof v === "number" ? Math.round(v * 100) + "%" : v);
+  const rows = [["files scored", m.scored], ["high relevance lost", m.lost_high_relevance], ["restrict recall", pctv(m.restrict_recall)],
+    ["restrict precision", pctv(m.restrict_precision)], ["warning recall", pctv(m.warning_recall)], ["sensitive flagged for a person", m.sensitive_flagged_for_a_person],
+    ["near-duplicate recall", m.near_duplicate_recall], ["duplicate recall", m.duplicate_recall], ["system-file recall", m.system_recall],
+    ["route-to-person recall", m.route_human_recall], ["wrongly excluded", m.wrongly_excluded], ["waiting for a model", m.unread_waiting_for_model]];
+  const list = (title, items, id) => `<h3>${title} (${items.length})</h3>` + (items.length ? `<ul data-testid="${id}">` +
+    items.map((i) => `<li><a href="#" data-jump="${i.file_uid || ""}">${esc(i.path)}</a> <span class="muted">${esc(i.detail)}</span></li>`).join("") + "</ul>" : "");
+  const r = m.reviewers;
+  el.innerHTML = `<h2>Pipeline vs answer key</h2><table data-testid="score-table">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>` +
+    list("Lost: high relevance not kept", m.issues.lost, "issues-lost") + list("Missed restrict", m.issues.missed_restrict, "issues-missed") +
+    list("Restricted, key says not sensitive", m.issues.restricted_not_sensitive, "issues-over") + list("Wrongly excluded", m.issues.wrongly_excluded, "issues-excl") +
+    `<h2>Reviewers vs answer key</h2><p class="muted">${r.decided_with_key} decided files have a key entry.</p>` +
+    list("Reviewer missed a restrict", r.missed_restrict, "rev-missed") + list("Reviewer dropped high relevance", r.lost_high, "rev-lost") +
+    list("Reviewer restricted, key says not sensitive", r.restricted_not_sensitive, "rev-over");
+}
+async function select(uid) {
+  selected = uid;
+  document.querySelectorAll("tr.sel").forEach((t) => t.classList.remove("sel"));
+  document.querySelector(`tr[data-uid="${uid}"]`)?.classList.add("sel");
+  await renderDetail($("detail"), state.run, uid, "workbench");
+}
+const { sel } = await boot();
+sel.onchange = () => { state.run = sel.value; folder = ""; loadRun(); };
+["filter-bucket", "filter-access", "filter-flag", "filter-decided"].forEach((t) => ($(t).onchange = loadList));
+$("filter-q").oninput = () => { clearTimeout(window._q); window._q = setTimeout(loadList, 250); };
+$("folders").onclick = (e) => { const f = e.target.closest("[data-folder]"); if (!f) return; folder = f.dataset.folder; loadRun(); };
+$("score-link").onclick = (e) => { e.preventDefault(); showScore(); };
+$("detail").addEventListener("click", (e) => { const a = e.target.closest("[data-jump]"); if (!a) return; e.preventDefault(); if (a.dataset.jump) select(a.dataset.jump); });
+$("file-list").onclick = (e) => { const tr = e.target.closest("tr[data-uid]"); if (tr) select(tr.dataset.uid); };
+wireDecisions($("detail"), () => ({ run: state.run, uid: selected, ui: "workbench" }), async () => {
+  await Promise.all([loadList(), refreshSummary()]);
+  const next = document.querySelector(`tr[data-uid="${selected}"]`)?.nextElementSibling;
+  if (next) select(next.dataset.uid);
+});
+loadRun();
+</script>
+</body></html>
