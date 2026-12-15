@@ -18,6 +18,7 @@ or removed in one place and QA tests the API once:
     GET  /api/runs/<run>/files/<uid>           triage row + semantic record + decision history
     GET  /api/runs/<run>/files/<uid>/content   the original file, for preview (images, pdf, text)
     GET  /api/runs/<run>/files/<uid>/redacted?level=reading_room|open_web
+    GET  /api/runs/<run>/score                 pipeline and reviewers vs the answer key, if one exists
     POST /api/runs/<run>/decisions             {file_uid, decision, ...}; appended, never edited
     GET  /api/runs/<run>/decisions             current decision per file
     GET  /api/runs/<run>/export.csv            pipeline output + latest human decision = labels
@@ -33,6 +34,7 @@ Originals are served read-only and only from inside the run's recorded root.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import csv
 import io
 import json
@@ -45,6 +47,11 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 REPO = Path(__file__).resolve().parents[1]
 WEB = REPO / "web"
+LABELS = REPO / "validation" / "synthetic-accessions" / "labels"
+
+_spec = importlib.util.spec_from_file_location("eval_triage", REPO / "scripts" / "eval_triage.py")
+eval_triage = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(eval_triage)
 
 DECISIONS = {"keep", "keep_context", "restrict", "warn", "redact", "leave", "exclude", "unsure"}
 RELEVANCE = {"high", "moderate", "low", "none", ""}
@@ -143,7 +150,7 @@ def validate(d: dict, known: dict) -> str | None:
     return None
 
 
-def make_handler(cache: RunCache):
+def make_handler(cache: RunCache, labels_dir: Path = LABELS):
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
             super().__init__(*a, directory=str(WEB), **kw)
@@ -229,6 +236,9 @@ def make_handler(cache: RunCache):
                 return self._json(200, data["folders"])
             if rest == ["decisions"]:
                 return self._json(200, current(read_decisions(log)))
+            if rest == ["score"]:
+                return self._json(200, score_run(data, labels_dir / Path(run).name / "ground_truth.jsonl",
+                                                 current(read_decisions(log))))
             if rest == ["export.csv"]:
                 return self._export(data, log)
             if rest == ["files"]:
@@ -360,16 +370,52 @@ def _agrees(decision: str, row: dict) -> bool:
     return expect == decision
 
 
-def serve(runs: Path, port: int, host: str = "127.0.0.1") -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), make_handler(RunCache(runs)))
+def score_run(data: dict, key_file: Path, decisions: dict) -> dict:
+    """Pipeline vs answer key (same rules as eval_triage.py), plus reviewer decisions vs the key.
+
+    Issues come back with file_uid so the workbench can jump to the file."""
+    if not key_file.exists():
+        raise KeyError(f"no answer key for this run ({key_file.parent.name})")
+    labels = [json.loads(l) for l in open(key_file, encoding="utf-8") if l.strip()]
+    run = {}
+    for r in data["rows"]:
+        why = r.get("access_why")
+        run[r["path"]] = {**r, "access_why": "; ".join(map(str, why)) if isinstance(why, list) else str(why or "")}
+    m = eval_triage.score(run, labels)
+    uid = {r["path"]: r["file_uid"] for r in data["rows"]}
+    m["issues"] = {k: [{"file_uid": uid.get(it[0]), "path": it[0], "detail": " | ".join(map(str, it[1:]))}
+                       for it in v] for k, v in m["issues"].items()}
+    by_key = {(l["path"].split("/", 1)[1] if "/" in l["path"] else l["path"]): l for l in labels}
+    rev = {"decided_with_key": 0, "missed_restrict": [], "lost_high": [], "restricted_not_sensitive": []}
+    for u, d in decisions.items():
+        lab = by_key.get(d["path"])
+        if not lab:
+            continue
+        rev["decided_with_key"] += 1
+        item = {"file_uid": u, "path": d["path"], "detail": f"{d['decision']} by {d.get('reviewer') or '?'}"}
+        sens = [x for x in (lab.get("sensitivity") or []) if x and x != "none"]
+        if lab["expected_action"] == "restrict_sensitive" and d["decision"] not in ("restrict", "redact"):
+            rev["missed_restrict"].append(item)
+        if lab["relevance"] == "high" and d["decision"] in ("leave", "exclude") \
+                and lab["expected_action"] != "exclude_duplicate":
+            rev["lost_high"].append(item)
+        if d["decision"] == "restrict" and not sens:
+            rev["restricted_not_sensitive"].append(item)
+    m["reviewers"] = rev
+    return m
+
+
+def serve(runs: Path, port: int, host: str = "127.0.0.1", labels: Path = LABELS) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer((host, port), make_handler(RunCache(runs), labels))
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", default="runs")
     ap.add_argument("--port", type=int, default=8901)
+    ap.add_argument("--labels", default=str(LABELS), help="folder of <run>/ground_truth.jsonl answer keys")
     args = ap.parse_args()
-    httpd = serve(Path(args.runs), args.port)
+    httpd = serve(Path(args.runs), args.port, labels=Path(args.labels))
     print(f"review server on http://127.0.0.1:{args.port}/review/workbench.html  (runs: {args.runs})")
     httpd.serve_forever()
     return 0

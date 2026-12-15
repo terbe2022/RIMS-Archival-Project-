@@ -18,7 +18,7 @@
   <input data-testid="filter-q" placeholder="search path, title, summary" size="24">
   <input data-testid="reviewer" placeholder="your name" size="10">
   <span data-testid="summary" class="muted"></span>
-  <a data-testid="export" href="#">export labels</a> <a href="queue.html">queue</a>
+  <a data-testid="score-link" href="#">answer key</a> <a data-testid="export" href="#">export labels</a> <a href="queue.html">queue</a>
 </header>
 <div class="cols">
   <div data-testid="folders"></div>
@@ -62,6 +62,27 @@ async function loadList() {
     <td>${x.access}</td><td>${(+x.score).toFixed(2)}</td><td>${x.decision || ""}</td></tr>`).join("");
   $("list-count").textContent = `${r.items.length} of ${r.total} shown`;
 }
+async function showScore() {
+  selected = null;
+  const el = $("detail");
+  let m;
+  try { m = await api(`/api/runs/${encodeURIComponent(state.run)}/score`); }
+  catch (e) { el.innerHTML = `<p class="muted" data-testid="score-none">No answer key for this run.</p>`; return; }
+  const pctv = (v) => (v == null ? "n/a" : typeof v === "number" ? Math.round(v * 100) + "%" : v);
+  const rows = [["files scored", m.scored], ["high relevance lost", m.lost_high_relevance], ["restrict recall", pctv(m.restrict_recall)],
+    ["restrict precision", pctv(m.restrict_precision)], ["warning recall", pctv(m.warning_recall)], ["sensitive flagged for a person", m.sensitive_flagged_for_a_person],
+    ["near-duplicate recall", m.near_duplicate_recall], ["duplicate recall", m.duplicate_recall], ["system-file recall", m.system_recall],
+    ["route-to-person recall", m.route_human_recall], ["wrongly excluded", m.wrongly_excluded], ["waiting for a model", m.unread_waiting_for_model]];
+  const list = (title, items, id) => `<h3>${title} (${items.length})</h3>` + (items.length ? `<ul data-testid="${id}">` +
+    items.map((i) => `<li><a href="#" data-jump="${i.file_uid || ""}">${esc(i.path)}</a> <span class="muted">${esc(i.detail)}</span></li>`).join("") + "</ul>" : "");
+  const r = m.reviewers;
+  el.innerHTML = `<h2>Pipeline vs answer key</h2><table data-testid="score-table">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>` +
+    list("Lost: high relevance not kept", m.issues.lost, "issues-lost") + list("Missed restrict", m.issues.missed_restrict, "issues-missed") +
+    list("Restricted, key says not sensitive", m.issues.restricted_not_sensitive, "issues-over") + list("Wrongly excluded", m.issues.wrongly_excluded, "issues-excl") +
+    `<h2>Reviewers vs answer key</h2><p class="muted">${r.decided_with_key} decided files have a key entry.</p>` +
+    list("Reviewer missed a restrict", r.missed_restrict, "rev-missed") + list("Reviewer dropped high relevance", r.lost_high, "rev-lost") +
+    list("Reviewer restricted, key says not sensitive", r.restricted_not_sensitive, "rev-over");
+}
 async function select(uid) {
   selected = uid;
   document.querySelectorAll("tr.sel").forEach((t) => t.classList.remove("sel"));
@@ -73,6 +94,8 @@ sel.onchange = () => { state.run = sel.value; folder = ""; loadRun(); };
 ["filter-bucket", "filter-access", "filter-flag", "filter-decided"].forEach((t) => ($(t).onchange = loadList));
 $("filter-q").oninput = () => { clearTimeout(window._q); window._q = setTimeout(loadList, 250); };
 $("folders").onclick = (e) => { const f = e.target.closest("[data-folder]"); if (!f) return; folder = f.dataset.folder; loadRun(); };
+$("score-link").onclick = (e) => { e.preventDefault(); showScore(); };
+$("detail").addEventListener("click", (e) => { const a = e.target.closest("[data-jump]"); if (!a) return; e.preventDefault(); if (a.dataset.jump) select(a.dataset.jump); });
 $("file-list").onclick = (e) => { const tr = e.target.closest("tr[data-uid]"); if (tr) select(tr.dataset.uid); };
 wireDecisions($("detail"), () => ({ run: state.run, uid: selected, ui: "workbench" }), async () => {
   await Promise.all([loadList(), refreshSummary()]);

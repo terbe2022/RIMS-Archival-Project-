@@ -43,3 +43,11 @@ A changed mind is a second log entry, never an overwrite.
 
 The queue's layout is a placeholder until her Figma frames are in. Restyling touches `queue.html`
 and `app.css` only; data, decisions and panels stay in `app.js` and the API.
+
+## Answer-key scoreboard
+
+When a run has an answer key at `validation/synthetic-accessions/labels/<run>/ground_truth.jsonl`
+(or `--labels <dir>`), the workbench's **answer key** link shows the pipeline scored against it
+(same rules as `scripts/eval_triage.py`, which now exposes `score()`), with every miss clickable,
+plus reviewer decisions checked against the key: missed restricts, dropped high-relevance files,
+and restricts on files the key says are not sensitive. API: `GET /api/runs/<run>/score`.

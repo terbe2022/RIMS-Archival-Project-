@@ -50,7 +50,14 @@ def server(tmp_path):
     (run / "folders.csv").write_text("folder,files,keep_share,restricted\nA,2,0.5,0\nB,1,0,0\n", encoding="utf-8")
     (run / "run.json").write_text(json.dumps({"root": str(corpus), "files": 3, "brief": {"purpose": "accession", "id": "T"}}),
                                   encoding="utf-8")
-    httpd = rs.serve(tmp_path / "runs", 0)
+    key = tmp_path / "labels" / "demo"
+    key.mkdir(parents=True)
+    with open(key / "ground_truth.jsonl", "w", encoding="utf-8") as fh:
+        for lab in [{"path": "corpus/A/notes.txt", "relevance": "high", "sensitivity": [], "expected_action": "keep"},
+                    {"path": "corpus/A/page.html", "relevance": "moderate", "sensitivity": [], "expected_action": "route_human_review"},
+                    {"path": "corpus/B/form.docx", "relevance": "low", "sensitivity": ["pii_ssn"], "expected_action": "restrict_sensitive"}]:
+            fh.write(json.dumps(lab) + "\n")
+    httpd = rs.serve(tmp_path / "runs", 0, labels=tmp_path / "labels")
     t = threading.Thread(target=httpd.serve_forever, daemon=True); t.start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}", run
     httpd.shutdown()
@@ -182,3 +189,37 @@ def test_both_pages_are_served(server):
     for page in ("queue.html", "workbench.html", "app.js", "features.json"):
         code, _, body = get(base, f"/review/{page}")
         assert code == 200 and body
+
+
+def test_score_pipeline_vs_answer_key(server):
+    base, run = server
+    m = j(base, "/api/runs/demo/score")
+    assert m["scored"] == 3 and m["unmatched"] == 0
+    assert m["restrict_expected"] == 1 and m["restrict_recall"] == 0
+    missed = m["issues"]["missed_restrict"]
+    assert [i["file_uid"] for i in missed] == ["u3"] and missed[0]["path"] == "B/form.docx"
+    assert m["route_human_recall"].startswith("1/1")
+    assert m["reviewers"]["decided_with_key"] == 0
+
+
+def test_score_reviewers_vs_answer_key(server):
+    base, run = server
+    post(base, "/api/runs/demo/decisions", {"file_uid": "u3", "decision": "keep", "reviewer": "qa"})
+    post(base, "/api/runs/demo/decisions", {"file_uid": "u1", "decision": "leave", "reviewer": "qa"})
+    post(base, "/api/runs/demo/decisions", {"file_uid": "u2", "decision": "restrict", "reviewer": "qa"})
+    r = j(base, "/api/runs/demo/score")["reviewers"]
+    assert r["decided_with_key"] == 3
+    assert [i["file_uid"] for i in r["missed_restrict"]] == ["u3"]
+    assert [i["file_uid"] for i in r["lost_high"]] == ["u1"]
+    assert [i["file_uid"] for i in r["restricted_not_sensitive"]] == ["u2"]
+    # a later decision supersedes the earlier one
+    post(base, "/api/runs/demo/decisions", {"file_uid": "u3", "decision": "restrict", "reviewer": "qa"})
+    assert j(base, "/api/runs/demo/score")["reviewers"]["missed_restrict"] == []
+
+
+def test_score_without_answer_key_is_404(server, tmp_path):
+    base, run = server
+    (tmp_path / "labels" / "demo" / "ground_truth.jsonl").unlink()
+    with pytest.raises(urllib.error.HTTPError) as e:
+        get(base, "/api/runs/demo/score")
+    assert e.value.code == 404
