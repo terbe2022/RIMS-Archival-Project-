@@ -125,6 +125,10 @@ def _canonical_rank(row: dict) -> tuple:
     name = row.get("filename") or ""
     path = (row.get("path_norm") or "").lower()
     return (
+        # A copy that is itself excluded (cache, temp, system folder) must never
+        # be the keeper: the keeper is excluded as a system file and every other
+        # copy as its duplicate, so no copy would survive (review R5, 2026-12-15).
+        1 if row.get("s02_structural_exclusion") else 0,
         1 if _CONFLICT_RE.search(name) else 0,
         1 if row.get("s01_ext_mismatch") else 0,
         # A copy in a holding area (Desktop_dump, Downloads, "to sort") or with
@@ -235,7 +239,7 @@ def near_duplicates(rows: list[dict], threshold: int = DHASH_THRESHOLD,
         if a.get("s02_near_duplicate_of"):
             continue
         for b in imgs[i + 1:]:
-            if b.get("s02_near_duplicate_of") or b.get("file_uid") in canonical:
+            if b.get("s02_near_duplicate_of"):
                 continue
             if bin(a["_dhash"] ^ b["_dhash"]).count("1") > threshold:
                 continue
@@ -245,11 +249,21 @@ def near_duplicates(rows: list[dict], threshold: int = DHASH_THRESHOLD,
                     continue
                 if sum(abs(x - y) for x, y in zip(sa[1], sb[1])) > 36:
                     continue
-            b["s02_near_duplicate_of"] = a["file_uid"]
-            if exclude:
-                b["duplicate_of"] = a["file_uid"]
-                b["s02_structural_exclusion"] = "near_duplicate_image"
+            # Decide which member to flag only after the pair matched, so the
+            # result does not depend on where an exact-duplicate keeper sorts
+            # (review R10). Flag the later file unless it is a keeper; if both
+            # are keepers, flag it for review but never exclude it.
+            if b.get("file_uid") in canonical and a.get("file_uid") not in canonical:
+                target, other = a, b
+            else:
+                target, other = b, a
+            target["s02_near_duplicate_of"] = other["file_uid"]
+            if exclude and target.get("file_uid") not in canonical:
+                target["duplicate_of"] = other["file_uid"]
+                target["s02_structural_exclusion"] = "near_duplicate_image"
             n += 1
+            if target is a:
+                break
     return n
 
 

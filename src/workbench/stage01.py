@@ -149,9 +149,17 @@ def crawl(root: str | Path, accession: dict, use_siegfried: bool = True) -> list
 
     sf_results = _siegfried(batch) if (use_siegfried and detect_tools()["siegfried"]) else {}
 
+    seen: dict[str, dict] = {}
     for p in batch:
         rel = p.relative_to(root).as_posix()
         path_norm = M.normalise_path(rel)
+        collides = seen.get(path_norm)
+        if collides is not None:
+            # Two files normalise to one path (trailing whitespace, NFC vs NFD).
+            # Keep the first file's key stable; give this one its exact path, which
+            # is distinct, so it keeps its own identity, preview and decisions.
+            # Both go to a person (review R6, 2026-12-15).
+            path_norm = rel
         row: dict = {
             "file_uid": M.make_uid(acc_uid, path_norm),
             "accession_uid": acc_uid,
@@ -180,6 +188,11 @@ def crawl(root: str | Path, accession: dict, use_siegfried: bool = True) -> list
             "archive_depth": 0,
             "s01_version": STAGE_VERSION,
         }
+        if collides is not None:
+            row["s01_path_collision"] = collides["file_uid"]
+            collides["s01_path_collision"] = row["file_uid"]
+        else:
+            seen[path_norm] = row
 
         try:
             st = p.stat()

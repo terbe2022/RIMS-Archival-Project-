@@ -116,16 +116,37 @@ class RunCache:
         return data
 
 
-def read_decisions(path: Path) -> list[dict]:
+def read_decisions(path: Path, bad: list | None = None) -> list[dict]:
+    """Entries in order. Lines that are not a JSON object are skipped and, if `bad`
+    is given, appended to it (line number, first 200 chars) so they stay visible."""
     if not path.exists():
         return []
     out = []
-    for line in open(path, encoding="utf-8"):
+    for n, line in enumerate(open(path, encoding="utf-8", errors="replace"), 1):
+        if not line.strip():
+            continue
         try:
-            out.append(json.loads(line))
+            e = json.loads(line)
         except json.JSONDecodeError:
-            continue      # a torn last line after a crash is skipped, not fatal
+            e = None
+        if isinstance(e, dict) and isinstance(e.get("file_uid"), str) and isinstance(e.get("decision"), str):
+            out.append(e)
+        elif bad is not None:
+            bad.append({"line": n, "text": line[:200]})
     return out
+
+
+def append_decision(path: Path, entry: dict) -> None:
+    """Append one record. Caller holds _lock. If the file ends without a newline
+    (a crash mid-write), end that line first so the new record is not glued onto
+    the torn one and lost with it (review R3). The torn bytes are kept for audit."""
+    torn = False
+    if path.exists() and path.stat().st_size:
+        with open(path, "rb") as fh:
+            fh.seek(-1, 2)
+            torn = fh.read(1) != b"\n"
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(("\n" if torn else "") + json.dumps(entry) + "\n")
 
 
 def current(entries: list[dict]) -> dict[str, dict]:
@@ -135,7 +156,15 @@ def current(entries: list[dict]) -> dict[str, dict]:
     return state
 
 
-def validate(d: dict, known: dict) -> str | None:
+def validate(d, known: dict) -> str | None:
+    if not isinstance(d, dict):
+        return "body must be a JSON object"
+    for k in ("file_uid", "decision", "relevance", "note", "reviewer", "ui"):
+        if k in d and d[k] is not None and not isinstance(d[k], str):
+            return f"{k} must be a string"
+    if "sensitivity" in d and d["sensitivity"] is not None and \
+            not (isinstance(d["sensitivity"], list) and all(isinstance(x, str) for x in d["sensitivity"])):
+        return "sensitivity must be a list of strings"
     if d.get("file_uid") not in known:
         return "unknown file_uid"
     if d.get("decision") not in DECISIONS:
@@ -195,19 +224,22 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS):
                     data = cache.get(parts[2])
                 except KeyError:
                     return self._err(404, "no such run")
-                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    return self._err(400, "bad Content-Length")
                 if n <= 0 or n > 20000:
                     return self._err(400, "body missing or too large")
                 try:
                     d = json.loads(self.rfile.read(n))
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, UnicodeDecodeError):
                     return self._err(400, "body is not JSON")
                 err = validate(d, data["by_uid"])
                 if err:
                     return self._err(400, err)
                 row = data["by_uid"][d["file_uid"]]
                 entry = {"file_uid": d["file_uid"], "path": row["path"], "decision": d["decision"],
-                         "relevance": d.get("relevance") or "", "sensitivity": d.get("sensitivity") or [],
+                         "relevance": d.get("relevance") or "", "sensitivity": list(d.get("sensitivity") or []),
                          "note": d.get("note") or "", "reviewer": str(d.get("reviewer") or "")[:60],
                          "ui": str(d.get("ui") or "")[:20],
                          "pipeline_bucket": row["bucket"], "pipeline_access": row["access"],
@@ -217,8 +249,12 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS):
                 with _lock:
                     prior = current(read_decisions(log)).get(d["file_uid"])
                     entry["supersedes"] = prior["at"] if prior else None
-                    with open(log, "a", encoding="utf-8") as fh:
-                        fh.write(json.dumps(entry) + "\n")
+                    # A screen without the label controls does not send relevance or
+                    # sensitivity; keep the earlier labels rather than blanking them (R13).
+                    for k in ("relevance", "sensitivity"):
+                        if k not in d and prior:
+                            entry[k] = prior.get(k, entry[k])
+                    append_decision(log, entry)
                 return self._json(201, entry)
             return self._err(404, "no such endpoint")
 
@@ -229,6 +265,9 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS):
             if rest == ["summary"]:
                 s = dict(data["meta"])
                 dec = current(read_decisions(log))
+                bad = []
+                dec = current(read_decisions(log, bad))
+                s["log_bad_lines"] = len(bad)
                 s["decided"] = len(dec)
                 s["agreement"] = round(sum(1 for e in dec.values() if e.get("agrees_with_pipeline")) / len(dec), 3) if dec else None
                 return self._json(200, s)
@@ -237,8 +276,7 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS):
             if rest == ["decisions"]:
                 return self._json(200, current(read_decisions(log)))
             if rest == ["score"]:
-                return self._json(200, score_run(data, labels_dir / Path(run).name / "ground_truth.jsonl",
-                                                 current(read_decisions(log))))
+                return self._json(200, score_run(data, key_for(data, run, labels_dir), current(read_decisions(log))))
             if rest == ["export.csv"]:
                 return self._export(data, log)
             if rest == ["files"]:
@@ -301,7 +339,9 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS):
             return self._json(200, {"total": total, "offset": off, "items": page})
 
         def _source(self, data, uid) -> Path:
-            root = Path(data["meta"].get("root") or "")
+            if not data["meta"].get("root"):
+                raise KeyError("run has no recorded root")
+            root = Path(data["meta"]["root"])
             if not root.is_absolute():
                 root = (REPO / root)
             root = root.resolve()
@@ -312,11 +352,11 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS):
 
         def _content(self, data, uid):
             p = self._source(data, uid)
-            ext = p.suffix.lower().lstrip(".")
+            ext = p.suffix.lower().lstrip(".").strip()       # "notes.txt " is still a .txt
             if ext not in PREVIEW_EXT or not p.exists():
                 return self._err(415, f"no preview for .{ext}")
             body = p.read_bytes()
-            ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+            ctype = mimetypes.guess_type(p.name.strip())[0] or "application/octet-stream"
             if ext in ("txt", "md", "csv", "json", "xml", "html", "htm", "eml", "log", "tsv"):
                 ctype = "text/plain; charset=utf-8"      # never render HTML from a collection
             self.send_response(200)
@@ -330,7 +370,10 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS):
         def _redacted(self, data, uid, level):
             if level not in ("reading_room", "open_web"):
                 return self._err(400, "level must be reading_room or open_web")
-            p = data["root"] / "redacted" / level / (data["by_uid"][uid]["path"] + ".txt")
+            base = (data["root"] / "redacted" / level).resolve()
+            p = (base / (data["by_uid"][uid]["path"] + ".txt")).resolve()
+            if base not in p.parents:
+                return self._err(404, "no redacted copy for this file")
             if not p.exists():
                 return self._err(404, "no redacted copy for this file")
             return self._json(200, {"level": level, "text": p.read_text(encoding="utf-8")})
@@ -385,27 +428,29 @@ def score_run(data: dict, key_file: Path, decisions: dict) -> dict:
     uid = {r["path"]: r["file_uid"] for r in data["rows"]}
     m["issues"] = {k: [{"file_uid": uid.get(it[0]), "path": it[0], "detail": " | ".join(map(str, it[1:]))}
                        for it in v] for k, v in m["issues"].items()}
-    by_key = {(l["path"].split("/", 1)[1] if "/" in l["path"] else l["path"]): l for l in labels}
-    rev = {"decided_with_key": 0, "missed_restrict": [], "lost_high": [], "restricted_not_sensitive": []}
-    for u, d in decisions.items():
-        lab = by_key.get(d["path"])
-        if not lab:
-            continue
-        rev["decided_with_key"] += 1
-        item = {"file_uid": u, "path": d["path"], "detail": f"{d['decision']} by {d.get('reviewer') or '?'}"}
-        sens = [x for x in (lab.get("sensitivity") or []) if x and x != "none"]
-        if lab["expected_action"] == "restrict_sensitive" and d["decision"] not in ("restrict", "redact"):
-            rev["missed_restrict"].append(item)
-        if lab["relevance"] == "high" and d["decision"] in ("leave", "exclude") \
-                and lab["expected_action"] != "exclude_duplicate":
-            rev["lost_high"].append(item)
-        if d["decision"] == "restrict" and not sens:
-            rev["restricted_not_sensitive"].append(item)
+    rev = eval_triage.score_reviewers(labels, decisions)
     m["reviewers"] = rev
     return m
 
 
+def key_for(data: dict, run: str, labels_dir: Path) -> Path:
+    """Answer key for a run: by the brief's accession id (runs/acc003 -> ACC-SYN-2026-003),
+    then by the run folder name (review R19)."""
+    ids = [(data["meta"].get("brief") or {}).get("id"), Path(run).name]
+    for i in ids:
+        if i and Path(i).name == i and (labels_dir / i / "ground_truth.jsonl").exists():
+            return labels_dir / i / "ground_truth.jsonl"
+    return labels_dir / Path(run).name / "ground_truth.jsonl"
+
+
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+
 def serve(runs: Path, port: int, host: str = "127.0.0.1", labels: Path = LABELS) -> ThreadingHTTPServer:
+    # Review data can include restricted files; the server is reached through an SSH
+    # tunnel only. An empty host would listen on every interface (review R4).
+    if host not in LOOPBACK:
+        raise ValueError(f"review server binds to loopback only, not {host!r}")
     return ThreadingHTTPServer((host, port), make_handler(RunCache(runs), labels))
 
 

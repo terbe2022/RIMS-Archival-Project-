@@ -196,6 +196,11 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
            text_by_uid: dict | None = None) -> list[dict]:
     policy = brief.effective_policy()
     by_uid = {r["file_uid"]: r for r in records}
+    # Copies whose keeper is itself excluded as a system file are not excluded
+    # as duplicates: otherwise every copy can leave the kept set (review R5).
+    sys_excluded = {r["file_uid"] for r in records
+                    if (r["structural_exclusion"] and r["structural_exclusion"] != "near_duplicate_image")
+                    or r["handler"] == "system"}
     results = []
     for row in rows:
         rec = by_uid[row["file_uid"]]
@@ -215,7 +220,7 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
         elif rec["handler"] == "system":
             t["bucket"], t["why"] = "exclude_system", "operating-system or application file"
             t["band"] = "none"
-        elif rec["duplicate_of"] and not rec.get("near_duplicate_of"):
+        elif rec["duplicate_of"] and not rec.get("near_duplicate_of") and rec["duplicate_of"] not in sys_excluded:
             t["bucket"], t["why"] = "exclude_duplicate", f"exact copy of {rec['duplicate_of']}"
             t["band"] = "none"
         elif access == "restricted":
@@ -238,7 +243,7 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
             t["why"] = t["relevance_why"] if band == "mid" else \
                 "weak sensitivity cue: " + "; ".join(f"{s['category']} ({s['evidence'][:80]})"
                                                     for s in rec["sensitivity"] if s["strength"] == "weak")
-        elif rec["understood"] in ("metadata_only", "none") and rec["needs"] in ("vision", "ocr", "asr") \
+        elif rec["understood"] in ("metadata_only", "none") and rec["needs"] in ("vision", "ocr", "asr", "expand") \
                 and "drop criterion" not in t["relevance_why"] and "exclusion criterion" not in t["relevance_why"]:
             t["bucket"] = "unread"
             t["why"] = f"content not read yet; needs {rec['needs']} before a decision"
@@ -251,6 +256,16 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
             t["flags"].append("route_human")
         if rec["needs"] == "expand":
             t["flags"].append("expand_container")
+        if rec["duplicate_of"] and rec["duplicate_of"] in sys_excluded:
+            t["flags"].append("copy_of_excluded_file")
+        if row.get("s01_path_collision"):
+            # Another file normalises to the same path. Keys are kept distinct (R6);
+            # a person confirms which is which before either is left out.
+            t["flags"].append("path_collision")
+            if t["bucket"] == "low_value":
+                t["bucket"] = "review"
+                t["why"] = "another file has the same name once whitespace and Unicode form are normalised"
+                t["flags"].append("route_human")
         if rec["pii"].get("contains_pii"):
             t["flags"].append("contains_pii")
         if rec["pii"].get("form_with_pii"):
@@ -260,6 +275,13 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
     if brief.keep_context:
         symmetry(results, records, text_by_uid or {})
     return results
+
+
+def _is_below(folder: str, ancestor: str) -> bool:
+    """True if folder sits strictly inside ancestor. The accession root is '.'."""
+    if ancestor in (".", ""):
+        return folder not in (".", "")
+    return folder.startswith(ancestor + "/")
 
 
 def symmetry(results: list[dict], records: list[dict], text_by_uid: dict) -> dict:
@@ -292,7 +314,7 @@ def symmetry(results: list[dict], records: list[dict], text_by_uid: dict) -> dic
     for folder, members in by_folder.items():
         kept_data = [m for m in members if m["bucket"] in KEEP
                      and (rec_by[m["file_uid"]]["extension"] or "") in DATA_EXT]
-        child_kept = [t for t in kept if t["folder"].startswith(folder + "/")]
+        child_kept = [t for t in kept if _is_below(t["folder"], folder)]
         if not kept_data and not child_kept:
             continue
         src = (kept_data or child_kept)[0]
@@ -300,18 +322,35 @@ def symmetry(results: list[dict], records: list[dict], text_by_uid: dict) -> dic
             if DOC_NAMES.match(PurePosixPath(m["path"]).name):
                 pull(m, "documents", src, f"explains kept material such as {PurePosixPath(src['path']).name}")
     # referenced: a kept file's text names another file
-    names = {}
+    names = defaultdict(list)
     for t in results:
         stem = PurePosixPath(t["path"]).stem
         if len(stem) >= 6:
-            names[stem.lower()] = t
+            names[stem.lower()].append(t)
     for k in kept:
         text = (text_by_uid.get(k["file_uid"]) or "").lower()
         if not text:
             continue
-        for stem, t in names.items():
-            if t is not k and stem in text:
-                pull(t, "referenced", k, f"named in kept file {PurePosixPath(k['path']).name}")
+        for stem, cands in names.items():
+            cands = [t for t in cands if t is not k]
+            if not cands or stem not in text:
+                continue
+            # Several files share the stem: prefer the referencing file's own folder,
+            # then its subfolders. If it is still ambiguous, a person decides (R9).
+            local = [t for t in cands if t["folder"] == k["folder"]] or \
+                    [t for t in cands if _is_below(t["folder"], k["folder"])]
+            pick = local if local else cands
+            if len(pick) == 1 or local:
+                for t in pick:
+                    pull(t, "referenced", k, f"named in kept file {PurePosixPath(k['path']).name}")
+            else:
+                for t in pick:
+                    if t["bucket"] == "low_value":
+                        t["bucket"], t["pulled_in_by"] = "review", k["path"]
+                        t["why"] = (f"[referenced] '{stem}' named in kept file {PurePosixPath(k['path']).name}, "
+                                    f"but {len(pick)} files share that name; a person should pick")
+                        t["flags"].append("ambiguous_reference")
+                        counts["ambiguous"] += 1
     # folder: a folder substantially made of kept material carries its neighbours
     for folder, members in by_folder.items():
         readable = [m for m in members if m["bucket"] not in ("exclude_system", "exclude_duplicate")]

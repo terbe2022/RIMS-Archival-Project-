@@ -13,7 +13,9 @@ export async function api(path, opts = {}) {
 }
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const tag = (t, cls = "") => `<span class="tag ${cls}">${esc(t)}</span>`;
+const cls = (s) => String(s ?? "").replace(/[^a-z0-9_-]/gi, "");   // class tokens: letters, digits, _ and - only
+const tag = (t, c = "") => `<span class="tag ${cls(c)}">${esc(t)}</span>`;
+const fileUrl = (run, uid, rest = "") => `/api/runs/${encodeURIComponent(run)}/files/${encodeURIComponent(uid)}${rest}`;
 const IMG = ["jpg", "jpeg", "png", "gif", "webp", "bmp"];
 
 export async function boot() {
@@ -38,7 +40,7 @@ export function panelsFor(ui) {
 export const PANELS = {
   preview(f, run) {
     const t = f.triage, ext = (f.semantic?.extension || "").toLowerCase();
-    const src = `/api/runs/${encodeURIComponent(run)}/files/${t.file_uid}/content`;
+    const src = esc(fileUrl(run, t.file_uid, "/content"));
     if (IMG.includes(ext)) return `<img class="preview" data-testid="preview-image" src="${src}" alt="">`;
     if (ext === "pdf") return `<iframe class="preview" data-testid="preview-pdf" src="${src}" sandbox></iframe>`;
     if (["txt", "md", "csv", "tsv", "json", "eml", "log", "xml"].includes(ext))
@@ -56,7 +58,7 @@ export const PANELS = {
     return `<div data-testid="description"><b>${esc(s.title)}</b> <span class="muted">(${esc(s.title_source)})</span>
       <p>${esc(s.summary)}</p><div>${(s.keywords || []).map((k) => tag(k)).join("")}</div>
       <div>${(s.categories || []).map((c) => tag(c.category)).join("")}</div>
-      <p class="muted">read: ${esc(s.understood)}${s.needs ? " · needs " + esc(s.needs) : ""}${s.years ? " · years " + s.years.join("–") : ""}</p></div>`;
+      <p class="muted">read: ${esc(s.understood)}${s.needs ? " · needs " + esc(s.needs) : ""}${s.years ? " · years " + esc(s.years.join("–")) : ""}</p></div>`;
   },
   sensitivity(f) {
     const cues = f.semantic?.sensitivity || [];
@@ -75,10 +77,10 @@ export const PANELS = {
   pii(f, run) {
     const p = f.semantic?.pii || {};
     if (!p.contains_pii && !(p.indirect || []).length) return `<p class="muted" data-testid="pii-none">No identifiers found.</p>`;
-    const fields = (p.fields || []).map((x) => `<tr><td>${esc(x.type)}</td><td>${esc(x.field || "—")}</td><td class="muted">${x.start}–${x.end}</td></tr>`).join("");
+    const fields = (p.fields || []).map((x) => `<tr><td>${esc(x.type)}</td><td>${esc(x.field || "—")}</td><td class="muted">${esc(x.start)}–${esc(x.end)}</td></tr>`).join("");
     return `<div data-testid="pii">${(p.direct || []).map((d) => tag(d, "b-restricted")).join("")}${(p.indirect || []).map((d) => tag(d)).join("")}
       ${p.form_with_pii ? tag("form with identifiers", "b-restricted") : ""}<table>${fields}</table>
-      <button data-testid="show-redacted" data-run="${esc(run)}" data-uid="${f.triage.file_uid}">Show redacted copy</button><pre data-testid="redacted" hidden></pre></div>`;
+      <button data-testid="show-redacted" data-run="${esc(run)}" data-uid="${esc(f.triage.file_uid)}">Show redacted copy</button><pre data-testid="redacted" hidden></pre></div>`;
   },
   context(f) {
     const t = f.triage;
@@ -98,22 +100,45 @@ export const PANELS = {
     const sens = ["none", "human_remains", "indigenous_cultural", "racialized_content", "hate_symbol", "graphic_violence", "nudity", "medical",
       "sensitive_location", "minor_child", "hr_personnel", "ferpa_student", "credentials", "financial_personal", "pii_ssn", "pii_contact", "other"];
     return `<div data-testid="labels">
-      <label>Relevance <select data-testid="label-relevance"><option value=""></option>${["high", "moderate", "low", "none"].map((r) => `<option ${last.relevance === r ? "selected" : ""}>${r}</option>`).join("")}</select></label>
-      <div data-testid="label-sensitivity">${sens.map((s) => `<label class="tag"><input type="checkbox" value="${s}" ${(last.sensitivity || []).includes(s) ? "checked" : ""}> ${s}</label>`).join("")}</div></div>`;
+      <label>Relevance <select data-testid="label-relevance"><option value=""></option>${["high", "moderate", "low", "none"].map((r) => `<option ${last.relevance === r ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></label>
+      <div data-testid="label-sensitivity">${sens.map((s) => `<label class="tag"><input type="checkbox" value="${esc(s)}" ${(last.sensitivity || []).includes(s) ? "checked" : ""}> ${esc(s)}</label>`).join("")}</div></div>`;
   },
 };
 
+function renderPanel(p, f, run) {
+  const fn = Object.prototype.hasOwnProperty.call(PANELS, p.id) ? PANELS[p.id] : null;
+  if (typeof fn !== "function")
+    return `<p class="status err" data-testid="panel-error">Panel "${esc(p.id)}" is switched on in features.json but has no renderer.</p>`;
+  try { return fn(f, run); } catch (e) { return `<p class="status err" data-testid="panel-error">${esc(p.id)}: ${esc(e.message)}</p>`; }
+}
+
+// The card is bound to the run and file it shows (el.dataset.run/uid). While a file
+// is loading the card refuses decisions, and a response for an earlier request is
+// dropped, so a decision can never be saved against a file other than the one on
+// screen (review R11, 2026-12-15).
 export async function renderDetail(el, run, uid, ui) {
-  const f = await api(`/api/runs/${encodeURIComponent(run)}/files/${uid}`);
+  const seq = (el._seq = (el._seq || 0) + 1);
+  el.dataset.loading = "1";
+  let f;
+  try {
+    f = await api(fileUrl(run, uid));
+  } catch (e) {
+    if (el._seq === seq) { el.innerHTML = `<p class="status err" data-testid="detail-error">${esc(e.message)}</p>`; delete el.dataset.uid; delete el.dataset.loading; }
+    return null;
+  }
+  if (el._seq !== seq) return null;
   el.innerHTML = `<h2 data-testid="detail-path" style="font-size:15px">${esc(f.triage.path)}</h2>` +
-    panelsFor(ui).map((p) => `<section class="panel" data-testid="panel-${p.id}"><h3>${esc(p.title)}</h3>${PANELS[p.id](f, run)}</section>`).join("") +
+    panelsFor(ui).map((p) => `<section class="panel" data-testid="panel-${esc(p.id)}"><h3>${esc(p.title)}</h3>${renderPanel(p, f, run)}</section>`).join("") +
     decisionBar(f);
+  el.dataset.run = run;
+  el.dataset.uid = f.triage.file_uid;
+  delete el.dataset.loading;
   const pre = el.querySelector("[data-testid=preview-text]");
   if (pre) fetch(pre.dataset.src).then((r) => r.text()).then((t) => (pre.textContent = t.slice(0, 20000)));
   const btn = el.querySelector("[data-testid=show-redacted]");
   if (btn) btn.onclick = async () => {
     const out = el.querySelector("[data-testid=redacted]");
-    try { out.textContent = (await api(`/api/runs/${encodeURIComponent(run)}/files/${uid}/redacted`)).text; } catch (e) { out.textContent = e.message; }
+    try { out.textContent = (await api(fileUrl(run, uid, "/redacted"))).text; } catch (e) { out.textContent = e.message; }
     out.hidden = false;
   };
   return f;
@@ -122,7 +147,7 @@ export async function renderDetail(el, run, uid, ui) {
 function decisionBar(f) {
   const keys = Object.fromEntries(Object.entries(state.features.shortcuts).map(([k, v]) => [v, k]));
   return `<section class="panel" data-testid="decision-bar"><h3>Decision</h3><div class="decide">${state.features.decisions.map((d) =>
-    `<button data-testid="decide-${d}" data-decision="${d}">${keys[d] ? `<u>${keys[d]}</u> ` : ""}${d.replace("_", " ")}</button>`).join("")}</div>
+    `<button data-testid="decide-${esc(d)}" data-decision="${esc(d)}">${keys[d] ? `<u>${esc(keys[d])}</u> ` : ""}${esc(d.replace("_", " "))}</button>`).join("")}</div>
     <input data-testid="decision-note" placeholder="note (optional)" style="width:100%">
     <div class="status" data-testid="decision-status"></div></section>`;
 }
@@ -130,8 +155,11 @@ function decisionBar(f) {
 export async function submitDecision(el, run, uid, decision, ui) {
   const rel = el.querySelector("[data-testid=label-relevance]");
   const sens = [...el.querySelectorAll("[data-testid=label-sensitivity] input:checked")].map((i) => i.value);
-  const body = { file_uid: uid, decision, relevance: rel ? rel.value : "", sensitivity: sens,
-    note: el.querySelector("[data-testid=decision-note]")?.value || "", reviewer: state.reviewer, ui };
+  const body = { file_uid: uid, decision, note: el.querySelector("[data-testid=decision-note]")?.value || "", reviewer: state.reviewer, ui };
+  // Without the label controls on this screen, leave relevance and sensitivity out so the
+  // server keeps the earlier labels instead of blanking them (review R13).
+  if (rel) body.relevance = rel.value;
+  if (el.querySelector("[data-testid=label-sensitivity]")) body.sensitivity = sens;
   const status = el.querySelector("[data-testid=decision-status]");
   try {
     const saved = await api(`/api/runs/${encodeURIComponent(run)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -145,18 +173,22 @@ export async function submitDecision(el, run, uid, decision, ui) {
 }
 
 export function wireDecisions(el, getCtx, after) {
-  el.addEventListener("click", async (ev) => {
+  let busy = false;
+  async function decide(decision) {
+    // Bind to the card on screen, not to whatever the list has selected since.
+    const run = el.dataset.run, uid = el.dataset.uid, { ui } = getCtx();
+    if (!uid || el.dataset.loading || busy) return;
+    busy = true;
+    try { const s = await submitDecision(el, run, uid, decision, ui); after && after(s); } catch (_) { /* shown in status */ }
+    finally { busy = false; }
+  }
+  el.addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-decision]");
-    if (!b) return;
-    const { run, uid, ui } = getCtx();
-    try { const s = await submitDecision(el, run, uid, b.dataset.decision, ui); after && after(s); } catch (_) { /* shown in status */ }
+    if (b) decide(b.dataset.decision);
   });
-  document.addEventListener("keydown", async (ev) => {
+  document.addEventListener("keydown", (ev) => {
     if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
     const d = state.features.shortcuts[ev.key];
-    if (!d) return;
-    const { run, uid, ui } = getCtx();
-    if (!uid) return;
-    try { const s = await submitDecision(el, run, uid, d, ui); after && after(s); } catch (_) { /* shown */ }
+    if (d) decide(d);
   });
 }

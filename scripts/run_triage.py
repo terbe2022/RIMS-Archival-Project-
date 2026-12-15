@@ -197,7 +197,7 @@ def main() -> int:
     sym = Counter(t["why"].split("]")[0].strip("[") for t in results if t["bucket"] == "keep_context")
     run = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "brief": b.to_dict(), "root": str(root), "files": len(rows),
+        "brief": b.to_dict(), "root": str(Path(root).resolve()), "files": len(rows),
         "buckets": {k: buckets.get(k, 0) for k in triage.BUCKETS},
         "folder_symmetry": dict(sym), "understood": dict(und),
         "access": dict(Counter(t["access"] for t in results)),
