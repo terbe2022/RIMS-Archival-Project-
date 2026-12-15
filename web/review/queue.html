@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Review queue</title>
+<link rel="stylesheet" href="app.css"></head>
+<body>
+<!-- UI 1: one file at a time (Gauri's flow). Layout to be matched to her Figma frames;
+     panels and data come from the shared app.js / features.json, so restyling does not touch logic. -->
+<header>
+  <h1>Review queue</h1>
+  <select data-testid="run-select"></select>
+  <label>Show <select data-testid="queue-filter">
+    <option value="needs">needs a person</option><option value="unread">unread (needs a model)</option>
+    <option value="all">everything</option><option value="decided">already decided</option></select></label>
+  <input data-testid="reviewer" placeholder="your name" size="12">
+  <span data-testid="queue-progress" class="muted"></span>
+  <button data-testid="prev">← prev</button><button data-testid="next">next →</button>
+  <a data-testid="export" href="#">export labels (csv)</a>
+  <a href="workbench.html">workbench</a>
+</header>
+<main style="max-width:980px;margin:0 auto;padding:0 12px" data-testid="queue-card"></main>
+<script type="module">
+import { state, api, boot, renderDetail, wireDecisions } from "./app.js";
+const card = document.querySelector("[data-testid=queue-card]");
+let items = [], i = 0;
+const filters = {
+  needs: () => ({ ...state.features.queue.default_filter }),
+  unread: () => ({ bucket: "unread" }), all: () => ({}), decided: () => ({ decided: "yes" }),
+};
+async function load() {
+  localStorage.setItem("run", state.run);
+  document.querySelector("[data-testid=export]").href = `/api/runs/${encodeURIComponent(state.run)}/export.csv`;
+  const f = filters[document.querySelector("[data-testid=queue-filter]").value]();
+  const qs = new URLSearchParams({ ...f, limit: 2000 });
+  items = (await api(`/api/runs/${encodeURIComponent(state.run)}/files?${qs}`)).items; i = 0; show();
+}
+async function show() {
+  const p = document.querySelector("[data-testid=queue-progress]");
+  if (!items.length) { card.innerHTML = `<p data-testid="queue-empty">Nothing left in this view.</p>`; p.textContent = ""; return; }
+  i = Math.max(0, Math.min(i, items.length - 1));
+  p.textContent = `${i + 1} of ${items.length}`;
+  await renderDetail(card, state.run, items[i].file_uid, "queue");
+  window.scrollTo(0, 0);
+}
+const { sel } = await boot();
+sel.onchange = () => { state.run = sel.value; load(); };
+document.querySelector("[data-testid=queue-filter]").onchange = load;
+document.querySelector("[data-testid=next]").onclick = () => { i++; show(); };
+document.querySelector("[data-testid=prev]").onclick = () => { i--; show(); };
+wireDecisions(card, () => ({ run: state.run, uid: items[i]?.file_uid, ui: "queue" }), () => setTimeout(() => { i++; show(); }, 250));
+load();
+</script>
+</body></html>
