@@ -88,3 +88,37 @@ No metric got worse. The R5, R6, R8, R9 and R10 conditions do not occur in these
 - Concurrent writes from more than one server process. The lock is per process, and one server per run is the intended setup.
 - PDF preview in other browsers.
 - Live models: everything here ran offline.
+
+---
+
+## Follow-up: second review on PR #105 and policy decisions (2026-12-15)
+
+ChatGPT's second review of 77eea61 raised two cases. Both were confirmed and fixed. Four policy questions were decided by Tayler and applied.
+
+| Item | Verdict | Evidence | Action taken | Regression test | Status |
+|---|---|---|---|---|---|
+| R6 follow-up: whitespace name sorting first | **Confirmed** | `" notes.txt"` sorts before `"notes.txt"`. The first file took the normalised key `notes.txt`; the second fell back to its exact path, also `notes.txt`. Same uid. NFC vs NFD names had the same bug when the NFD name sorted first. | `stage01.crawl` groups paths by normalised form first. Every member of a group of 2+ is keyed by its exact relative path (unique on disk); a group of one keeps its normalised key. A uniqueness check refuses to build a manifest if any uid still repeats. `s01_path_collision` lists all other members. | `test_r6_collision_group_identities_previews_and_decisions` ×4 (leading space, trailing space, three-way, NFC/NFD): distinct uids, each preview returns its own bytes, each decision saved to its own uid. `test_r6_ordinary_file_key_unchanged_by_collision`. | Fixed |
+| R7 follow-up: drop-criterion container, partial ZIP | **Confirmed** | A metadata-only PST whose name matched a drop criterion fell to `low_value` (the unread branch skipped drop-criterion matches). A ZIP with a partial listing (`understood=partial`) skipped the unread branch entirely. | New branch in `triage.assign`: any `needs=expand` file not already restricted, warned, kept or in review goes to `unread`, whatever the form match. The drop-criterion match is kept in the reason. | `test_r7_pst_matching_drop_criterion_still_waits_for_expansion`, `test_r7_partly_listed_zip_waits_for_expansion`; guards `test_r7_stricter_access_still_wins_over_unread`, `test_r7_high_relevance_container_is_kept_not_parked` | Fixed |
+| Policy: empty data files (A1) | Decided: human review | `pantrap_specimens_2023.csv` (0 bytes) was excluded as a system file. | Zero-byte files with a content extension (data, document, image, audio/video, mail, archive) go to `review` with `empty_file` + `route_human`. Zero-byte placeholders with no content extension (`.keep`, extensionless lock markers) stay excluded. | `test_policy_empty_content_file_goes_to_review` ×3, `test_policy_empty_placeholder_still_excluded` ×2 | Applied |
+| Policy: unopened containers (R7) | Decided: never dismiss before expansion | See R7 follow-up. | As above. | As above. | Applied |
+| Policy: redact vs restrict (R18) | Decided: keep separate | Already the behaviour in both pipeline and reviewer scoring. | No code change; tests added so it stays that way. | `test_policy_redact_does_not_satisfy_restriction_pipeline`, `..._reviewer` | Locked in |
+| Policy: duplicate keepers (A2) | Decided: prefer properly named | Extensionless `METHODS` was kept over `pilot_methods_2008.doc`. | `_canonical_rank`: after the extension-mismatch check, a copy with no extension ranks below one with an extension. `duplicate_of` and `duplicate_count` still recorded on every copy. | `test_policy_properly_named_copy_is_the_keeper` (both input orders) | Applied |
+
+**Proof the tests catch the bugs:** 9 of the new tests fail on 77eea61 (R6 ×3, R7 ×2, empty files ×3, keeper ×1). The rest are guards that pass on both, by design: the trailing-space R6 case (already fixed in 77eea61), the unchanged-key check, stricter access, high-relevance containers, placeholders, and redact vs restrict (already separate).
+
+**Full suite:** 117 passed on the server (`test_shared_runtime.py` deselected: it needs a git checkout).
+
+**Synthetic evaluations, before → after this follow-up** (no metric got worse):
+
+| Metric | 001 | 002 | 003 | 004 |
+|---|---|---|---|---|
+| lost high relevance | 3 → **2** | 1 → 1 | 1 → 1 | 0 → 0 |
+| wrongly excluded | 2 → **0** | 1 → 1 | 0 → 0 | 0 → 0 |
+| duplicate recall | 86% → **100%** | 75% | 100% | n/a |
+| route-to-human recall | 75% → **88%** | n/a | 100% | 100% |
+| system recall | 7/12 → 8/13 | 80% | 100% | n/a |
+| unread waiting | 9 → 11 | 6 | 5 | 70 |
+
+Files that changed bucket (all in 001): the empty `pantrap_specimens_2023.csv` → review; `old_reprints.7z` and `sample_data_DO_NOT_OPEN.zip` → unread (both had matched a drop criterion); `pilot_methods_2008.doc` is now the keeper and goes to review, and `METHODS` is its exact duplicate.
+
+**Correction to the earlier count:** four high-relevance files are still marked low value, not three: two in 001, one in 002, one in 003 (the `.fits` file). The earlier summary missed the 002 file. These are the next piece of work (generalisable matching, no filename rules).

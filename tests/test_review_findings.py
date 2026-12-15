@@ -246,3 +246,141 @@ def test_r16_cli_still_prints(tmp_path):
     r = subprocess.run([sys.executable, str(REPO / "scripts" / "eval_triage.py"), "--run", str(run), "--labels", str(key)],
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and "LABELLED BUT MISSING FROM RUN" in r.stdout and '"lost_high_relevance": 1' in r.stdout
+
+
+# =====================================================================
+# Follow-up from PR #105 (second review of 77eea61) and the 2026-12-15
+# policy decisions. Each test failed on 77eea61.
+# =====================================================================
+def _post(base, path, body):
+    req = urllib.request.Request(base + path, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as r:
+        return r.status, json.loads(r.read())
+
+
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="Windows cannot hold these file names")
+@pytest.mark.parametrize("names", [
+    (" notes.txt", "notes.txt"),                  # whitespace name sorts first (PR #105 case)
+    ("notes.txt", "notes.txt "),                  # whitespace name sorts last
+    (" notes.txt", "notes.txt", "notes.txt "),    # three-way group
+    ("café.txt", "café.txt"),          # NFC vs NFD
+])
+def test_r6_collision_group_identities_previews_and_decisions(tmp_path, names):
+    files = {n: f"body {i} ".encode() * 30 for i, n in enumerate(names)}
+    rows = run_triage(tmp_path, files)
+    assert len(rows) == len(names)
+    uids = [r["file_uid"] for r in rows]
+    assert len(set(uids)) == len(names)
+    assert all("path_collision" in r["flags"] for r in rows)
+    assert all(r["bucket"] not in ("low_value", "exclude_duplicate", "exclude_system") for r in rows)
+    httpd = rs.serve(tmp_path / "runs", 0)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        got = set()
+        for r in rows:
+            with urllib.request.urlopen(f"{base}/api/runs/ACC-TEST-REVIEW/files/{r['file_uid']}/content") as resp:
+                got.add(resp.read()[:6])
+        assert got == {f"body {i}".encode() for i in range(len(names))}
+        decisions = ["keep", "restrict", "leave"][:len(rows)]
+        for r, d in zip(rows, decisions):
+            assert _post(base, "/api/runs/ACC-TEST-REVIEW/decisions", {"file_uid": r["file_uid"], "decision": d})[0] == 201
+        with urllib.request.urlopen(f"{base}/api/runs/ACC-TEST-REVIEW/decisions") as resp:
+            saved = json.loads(resp.read())
+        assert {u: saved[u]["decision"] for u in uids} == dict(zip(uids, decisions))
+    finally:
+        httpd.shutdown()
+
+
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="Windows cannot hold these file names")
+def test_r6_ordinary_file_key_unchanged_by_collision(tmp_path):
+    """The normally named member keeps the key it has without a collision, so
+    decisions recorded before a stray whitespace copy appeared still join."""
+    alone = run_triage(tmp_path / "a", {"notes.txt": b"x " * 50})
+    both = run_triage(tmp_path / "b", {"notes.txt": b"x " * 50, " notes.txt": b"y " * 50})
+    plain = next(r for r in both if r["path"] == "notes.txt")
+    assert plain["file_uid"] == alone[0]["file_uid"]
+
+
+DROP = {"s02_band": "low", "s02_score": 0.2,
+        "s02_rationale": '[coverage] matches the brief\'s drop criterion: "personal email"'}
+
+
+def _assign_scored(recs, score):
+    rows = [{"file_uid": r["file_uid"]} for r in recs]
+    return {t["file_uid"]: t for t in triage.assign(rows, recs, B.Brief(id="t"),
+                                                       {r["file_uid"]: dict(score) for r in recs}, {})}
+
+
+def test_r7_pst_matching_drop_criterion_still_waits_for_expansion():
+    t = _assign_scored([rec("mail/personal.pst", handler="container", understood="metadata_only",
+                            needs="expand")], DROP)["mail/personal.pst"]
+    assert t["bucket"] == "unread" and "needs_expand" in t["flags"]
+    assert "drop criterion" in t["why"]
+
+
+def test_r7_partly_listed_zip_waits_for_expansion():
+    t = assign([rec("box/files.zip", handler="container", understood="partial", needs="expand")])["box/files.zip"]
+    assert t["bucket"] == "unread" and "expand_container" in t["flags"]
+
+
+def test_r7_stricter_access_still_wins_over_unread():
+    sens = [{"category": "student_records", "strength": "strong", "evidence": "FERPA roster",
+             "cues": ["FERPA"]}]
+    t = _assign_scored([rec("mail/roster.pst", handler="container", understood="partial", needs="expand",
+                            sensitivity=sens)], DROP)["mail/roster.pst"]
+    assert t["bucket"] in ("restricted", "keep_with_warning")
+
+
+def test_r7_high_relevance_container_is_kept_not_parked():
+    t = assign([rec("mail/field.mbox", handler="container", understood="partial", needs="expand")],
+               bands={"mail/field.mbox": "high"})["mail/field.mbox"]
+    assert t["bucket"] == "keep_core"
+
+
+# ------------------------------------------------------- policy: empty --
+@pytest.mark.parametrize("name", ["data/pantrap_specimens_2023.csv", "reports/final.docx", "scans/p1.tif"])
+def test_policy_empty_content_file_goes_to_review(name):
+    t = assign([rec(name, size_bytes=0, structural_exclusion="zero_byte", handler="empty")])[name]
+    assert t["bucket"] == "review" and "empty_file" in t["flags"] and "route_human" in t["flags"]
+
+
+@pytest.mark.parametrize("name", ["data/.keep", "LOCKFILE"])
+def test_policy_empty_placeholder_still_excluded(name):
+    t = assign([rec(name, size_bytes=0, structural_exclusion="zero_byte", handler="empty")])[name]
+    assert t["bucket"] == "exclude_system"
+
+
+# ---------------------------------------------- policy: redact != restrict --
+def test_policy_redact_does_not_satisfy_restriction_pipeline():
+    run = {"a/roster.csv": {"path": "a/roster.csv", "bucket": "redact_then_release", "access": "redact",
+                            "access_why": "pii", "band": "high", "flags": []}}
+    labels = [{"path": "ACC/a/roster.csv", "relevance": "high", "expected_action": "restrict_sensitive",
+               "sensitivity": ["student_records"]}]
+    m = eval_triage.score(run, labels)
+    assert m["restrict_recall"] == 0.0
+    assert m["issues"]["missed_restrict"]
+
+
+def test_policy_redact_does_not_satisfy_restriction_reviewer():
+    labels = [{"path": "ACC/a/roster.csv", "relevance": "high", "expected_action": "restrict_sensitive",
+               "sensitivity": ["student_records"]}]
+    rev = eval_triage.score_reviewers(labels, {"u": {"path": "a/roster.csv", "decision": "redact"}})
+    assert len(rev["missed_restrict"]) == 1
+
+
+# ------------------------------------------------ policy: duplicate keeper --
+def test_policy_properly_named_copy_is_the_keeper():
+    def row(uid, path, ext, mtime):
+        return {"file_uid": uid, "path_norm": path, "filename": path.rsplit("/", 1)[-1], "extension": ext,
+                "content_sha256": "h", "size_bytes": 9, "mtime": mtime, "depth": path.count("/"),
+                "s02_structural_exclusion": None, "s01_ext_mismatch": False}
+    rows = [row("bare", "METHODS", "", "2001"), row("doc", "pilot/pilot_methods_2008.doc", "doc", "2008")]
+    for order in (rows, rows[::-1]):
+        for r in order:
+            r.pop("duplicate_of", None)
+        collapse_exact(order)
+        assert rows[1].get("duplicate_of") is None
+        assert rows[0]["duplicate_of"] == "doc"
+        assert rows[0]["duplicate_count"] == rows[1]["duplicate_count"] == 2

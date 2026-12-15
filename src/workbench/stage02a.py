@@ -130,7 +130,12 @@ def _canonical_rank(row: dict) -> tuple:
         # copy as its duplicate, so no copy would survive (review R5, 2026-12-15).
         1 if row.get("s02_structural_exclusion") else 0,
         1 if _CONFLICT_RE.search(name) else 0,
+        # Prefer a properly named copy: an extension that is present and agrees
+        # with the identified format beats a missing or mismatched one, so
+        # pilot_methods_2008.doc is kept over an extensionless METHODS copy
+        # (policy 2026-12-15). Every other copy still records duplicate_of.
         1 if row.get("s01_ext_mismatch") else 0,
+        1 if not (row.get("extension") or "").strip() else 0,
         # A copy in a holding area (Desktop_dump, Downloads, "to sort") or with
         # a device-generated name (scan0007, IMG_1234) is the stray, not the
         # original: the creator's organised, descriptively named copy wins

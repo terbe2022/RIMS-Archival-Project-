@@ -52,8 +52,15 @@ KEEP = {"keep_core", "keep_context", "restricted", "keep_with_warning", "redact_
 
 DOC_NAMES = re.compile(r"^(readme|read_me|codebook|data[_ -]?dictionary|metadata|manifest|license|"
                        r"notes|about|index|contents|inventory|key|legend|methods|protocol)\b", re.I)
+# Zero-byte files with these extensions are expected to hold content. Empty,
+# they can be evidence of lost or corrupted material, so a person sees them
+# (policy 2026-12-15). Zero-byte files without a content extension (.keep,
+# lock markers, extensionless placeholders) stay excluded as system files.
 DATA_EXT = {"csv", "tsv", "xlsx", "xls", "json", "nc", "fits", "las", "sav", "dta", "mat", "h5",
             "hdf5", "sqlite", "mdb", "accdb", "parquet", "txt", "dat", "jpg", "tif", "tiff", "png", "wav"}
+DOC_EXT = {"doc", "docx", "pdf", "rtf", "odt", "ppt", "pptx", "odp", "ods", "md", "html", "htm", "xml",
+           "eml", "msg", "mbox", "pst", "zip", "jpeg", "gif", "bmp", "heic", "mp3", "mp4", "mov", "avi"}
+EMPTY_REVIEW_EXT = DATA_EXT | DOC_EXT
 
 
 def _folder(p: str) -> str:
@@ -214,7 +221,11 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
         access, awhy = access_for(rec, policy)
         t["access"], t["access_why"] = access, awhy
 
-        if rec["structural_exclusion"] and rec["structural_exclusion"] != "near_duplicate_image":
+        if rec["structural_exclusion"] == "zero_byte" and (rec["extension"] or "").lower() in EMPTY_REVIEW_EXT:
+            t["bucket"] = "review"
+            t["why"] = "empty file where content was expected; may be evidence of lost or corrupted material"
+            t["flags"] += ["empty_file", "route_human"]
+        elif rec["structural_exclusion"] and rec["structural_exclusion"] != "near_duplicate_image":
             t["bucket"], t["why"] = "exclude_system", f"structural exclusion: {rec['structural_exclusion']}"
             t["band"] = "none"
         elif rec["handler"] == "system":
@@ -243,7 +254,17 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
             t["why"] = t["relevance_why"] if band == "mid" else \
                 "weak sensitivity cue: " + "; ".join(f"{s['category']} ({s['evidence'][:80]})"
                                                     for s in rec["sensitivity"] if s["strength"] == "weak")
-        elif rec["understood"] in ("metadata_only", "none") and rec["needs"] in ("vision", "ocr", "asr", "expand") \
+        elif rec["needs"] == "expand":
+            # An unopened or partly listed container (PST, mbox, ZIP) is never
+            # dismissed before expansion, even when its name or listing matches a
+            # drop criterion: what it holds is unknown. Stricter access decisions
+            # above still win (review R7; follow-up from PR #105; policy 2026-12-15).
+            t["bucket"] = "unread"
+            t["why"] = "container not expanded yet; contents must be read before a decision"
+            if "drop criterion" in t["relevance_why"] or "exclusion criterion" in t["relevance_why"]:
+                t["why"] += f" (its name or listing matches: {t['relevance_why']})"
+            t["flags"].append("needs_expand")
+        elif rec["understood"] in ("metadata_only", "none") and rec["needs"] in ("vision", "ocr", "asr") \
                 and "drop criterion" not in t["relevance_why"] and "exclusion criterion" not in t["relevance_why"]:
             t["bucket"] = "unread"
             t["why"] = f"content not read yet; needs {rec['needs']} before a decision"
