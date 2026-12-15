@@ -37,3 +37,12 @@ $tts.Speak("This is an oral history interview with Evelyn Marsh, curator of coll
 $tts.SetOutputToNull(); $tts.Dispose()
 
 Get-ChildItem $out | Select-Object Name, Length | Format-Table -AutoSize
+
+# ---------------------------------------------------------------- Outlook .pst (separate step)
+# Run from normal 64-bit PowerShell. Start Outlook in a throwaway profile with no mail account
+# first, so nothing from a real mailbox can end up in the file:
+#   & "C:\Program Files (x86)\Microsoft Office\Root\Office16\OUTLOOK.EXE" /PIM SyntheticPST
+# then attach with [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application'),
+# AddStoreEx(<fixtures_003>\Marsh_mail_archive_2015-2019.pst, 2), add the folders
+# 'NAGPRA correspondence' and 'Exhibits', create the five MailItems listed in acc003.py with
+# Folder.Items.Add(0) + Save(), and finish with RemoveStore(root) and Quit().

@@ -1306,6 +1306,22 @@ def formats():
       title="Forwarded temporary password for the collections database", summary="Outlook message forwarding a username and temporary password.",
       keywords=["password", "IT"], sens=["credentials"], action="restrict_sensitive", tags=["outlook_msg"], fmt="msg", date="2020-06-01")
 
+    # Outlook .pst built in a mail-less Outlook profile (acc003_windows_fixtures.ps1 notes)
+    pst = f"{E}/Marsh_mail_archive_2015-2019.pst"
+    shutil.copyfile(FIX / "Marsh_mail_archive_2015-2019.pst", reg.p(pst))
+    A(pst, "high", "Saved curatorial correspondence; contains NAGPRA consultation messages", lane="email",
+      title="Curator's PST mail archive, 2015-2019", summary="Outlook PST with two folders (NAGPRA correspondence, Exhibits) holding five messages about consultation, a repatriation vote, restricted photographs and exhibit content warnings.",
+      keywords=["PST", "email archive", "NAGPRA"], sens=["indigenous_cultural"], action="expand_container", tags=["outlook_pst"], fmt="pst", date="2019-12-31")
+    cont = f"{ROOTN}/{pst}"
+    for folder, subj, rel, why, sens, act, title in [
+        ("NAGPRA correspondence", "Summary of holdings sent to Wapsi Valley Nation", "high", "NAGPRA correspondence", ["indigenous_cultural"], "restrict_sensitive", "Note that the NAGPRA summary of holdings was mailed"),
+        ("NAGPRA correspondence", "Board vote on repatriation of Harlow pipe bags", "high", "Repatriation documentation", ["none"], "appraise", "Board approval of the pipe bag repatriation"),
+        ("NAGPRA correspondence", "Please do not circulate the consultation photos", "high", "Records a consultation restriction", ["indigenous_cultural", "human_remains"], "restrict_sensitive", "Instruction not to circulate photographs of remains"),
+        ("Exhibits", "Campus Histories exhibit - content warning wording", "high", "Exhibit development correspondence", ["none"], "appraise", "Decision to show racist images with a content warning"),
+        ("Exhibits", "Lunch Friday?", "none", "Personal social message", ["none"], "appraise", "Lunch invitation")]:
+        A(f"{folder}/{subj}", rel, why, lane="email", title=title, summary=f"Message '{subj}' in the {folder} folder of the PST.",
+          keywords=["email"], sens=sens, action=act, fmt="email_item", container=cont, tags=["pst_member"])
+
     # Windows-built fixtures
     shutil.copyfile(FIX / "HMWC_catalog_1998.mdb", reg.p("Legacy/HMWC_catalog_1998.mdb"))
     A("Legacy/HMWC_catalog_1998.mdb", "high", "Legacy collections catalog database", lane="database",

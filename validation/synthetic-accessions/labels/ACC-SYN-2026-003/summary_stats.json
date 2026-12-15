@@ -1,13 +1,13 @@
 {
   "accession": "ACC-SYN-2026-003",
   "corpus_root": "HMWC_Curatorial_Share",
-  "files_on_disk": 82,
-  "archive_or_mailbox_members_labelled": 0,
-  "total_bytes_on_disk": 9449433,
+  "files_on_disk": 83,
+  "archive_or_mailbox_members_labelled": 5,
+  "total_bytes_on_disk": 9720793,
   "by_relevance": {
     "low": 19,
     "moderate": 12,
-    "high": 44,
+    "high": 45,
     "none": 7
   },
   "by_lane": {
@@ -17,7 +17,7 @@
     "tabular": 6,
     "geospatial": 2,
     "system": 2,
-    "email": 3,
+    "email": 4,
     "scientific": 2,
     "database": 1,
     "av": 1
@@ -28,11 +28,12 @@
     "exclude_system_file": 2,
     "review_near_duplicate": 1,
     "exclude_duplicate": 1,
+    "expand_container": 1,
     "route_human_unidentified": 1
   },
   "by_difficulty": {
     "subtle": 28,
-    "obvious": 44,
+    "obvious": 45,
     "ambiguous": 10
   },
   "by_sensitivity": {
@@ -47,7 +48,7 @@
     "ferpa_student": 9,
     "sensitive_location": 4,
     "human_remains": 9,
-    "indigenous_cultural": 7,
+    "indigenous_cultural": 8,
     "racialized_content": 7,
     "minor_child": 2,
     "nudity": 2,
@@ -67,6 +68,7 @@
     ".db": 1,
     "(none)": 1,
     ".msg": 3,
+    ".pst": 1,
     ".nc": 1,
     ".fits": 1,
     ".wpd": 1,
@@ -86,6 +88,8 @@
     "duplicate_exact": 1,
     "content_warning": 10,
     "outlook_msg": 3,
+    "outlook_pst": 1,
+    "pst_member": 5,
     "artistic_nudity": 2,
     "buried_evidence": 3,
     "legacy_format": 2,

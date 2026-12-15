@@ -17,7 +17,7 @@ so a run can be **scored** instead of eyeballed.
 | `ACC-SYN-2026-001` | `corpus/Achterberg_Desktop` | 228 (+23 inside containers), ~123 MB | Personal papers: a retired entomologist's whole desktop. Every lane and file type, edge cases, large files, sensitive locations. |
 | `ACC-SYN-2026-001-B` | the **same** folder | same 228 | A second form (department teaching, mentoring, service and outreach history). 149 files change relevance. Checks that relevance follows the form, not the file. |
 | `ACC-SYN-2026-002` | `corpus/ADAP_Office_Share` | 143 (+12 inside a ZIP), ~5 MB | Administrative records: an associate dean's office shared drive. Covers final vs superseded drafts, committee minutes, retention-eligible transactions, heavy duplication, sync conflicts, personnel and FERPA restrictions. |
-| `ACC-SYN-2026-003` | `corpus/HMWC_Curatorial_Share` | 82, ~9 MB | Sensitivity: a museum curator's shared drive. Every image-sensitivity category (human remains, Indigenous cultural material, racialized performance, hate symbols, art nudity, violence, medical, student records) with benign lookalikes; restrict vs. open-with-warning decisions; sensitive details buried in long documents; `.msg`, `.mdb`, `.wpd`, FITS, NetCDF, LAS and DXF. |
+| `ACC-SYN-2026-003` | `corpus/HMWC_Curatorial_Share` | 82, ~9 MB | Sensitivity: a museum curator's shared drive. Every image-sensitivity category (human remains, Indigenous cultural material, racialized performance, hate symbols, art nudity, violence, medical, student records) with benign lookalikes; restrict vs. open-with-warning decisions; sensitive details buried in long documents; `.msg`, `.pst`, `.mdb`, `.wpd`, FITS, NetCDF, LAS and DXF. |
 
 ### Relevance distribution (top-level files)
 
@@ -174,11 +174,11 @@ Evelyn Marsh, Curator of Collections at the (fictional) Harlan Museum of World C
 - **Image sensitivity, 37 images.** At least two examples in every taxonomy category, each paired with lookalikes: a plastic teaching skeleton, a Halloween decoration and a mastodon cast against real burial photos; a Buddhist manji banner against swastika graffiti; an anatomy chart and an X-ray of a pot against patient X-rays; stage combat against a protest injury.
 - **Different outcomes for the same kind of content.** Remains, consultation records, patient and student records are `restrict_sensitive`. Exhibit images of minstrelsy, mascots, hate symbols and violence are `appraise` with a `content_warning` tag. Art nudity is open. The intake form's `access` clause says which is which.
 - **Document sensitivity at volume:** 4 SSN files, 9 FERPA, 8 HR, 6 medical, 4 credentials. Three put the detail deep inside a long file (`buried_evidence`), and two are keyword lookalikes with no actual identifiers.
-- **Formats missing from 001/002:** genuine Outlook `.msg` (MS-OXMSG compound files), an Access `.mdb`, WordPerfect 5.1 `.wpd`, FITS, NetCDF classic, LAS 1.2 point cloud and DXF.
+- **Formats missing from 001/002:** genuine Outlook `.msg` (MS-OXMSG compound files) and a `.pst` mail archive with five labelled messages, an Access `.mdb`, WordPerfect 5.1 `.wpd`, FITS, NetCDF classic, LAS 1.2 point cloud and DXF.
 - **Edge cases:** an exact duplicate, a cropped near-duplicate of a restricted photo, a JPEG saved as `notes.txt`, scanned image-only PDFs and system files.
 
 ### Known gaps
 
-- **No `.pst` and no `.mov`.** Making a real PST needs a configured classic Outlook profile; making a MOV needs ffmpeg. Neither was on the build machine.
+- **No `.mov`.** Making one needs ffmpeg, which was not on the build machine. (The `.pst` was built in a separate Outlook profile with no mail account, so it carries no real mailbox data. Its messages are unsent items, so they have no sender.)
 - **The images are drawings, not photographs.** They carry the cues an archivist would use (captions, tags, labels, layout). Photographic realism for the visual categories needs public-domain images, which were not downloaded.
 - **Windows-only fixtures.** `generator/acc003_windows_fixtures.ps1` builds the `.mdb` (32-bit PowerShell, Jet) and the speech `.wav` into `generator/fixtures_003/`; `build.py 003` copies them, so Linux rebuilds reuse them.
