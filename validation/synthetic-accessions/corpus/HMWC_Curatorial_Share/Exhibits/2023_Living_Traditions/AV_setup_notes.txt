@@ -1,0 +1,5 @@
+Projector: Gallery 3 ceiling, input HDMI2. Loop file: LT_loop_v4.mp4.
+Audio: keep under 65 dB at the bench.
+Touchscreen kiosk reboots at 6am.
+Gallery wifi for the kiosk: HMWC-Guest / Bison2023!
+Call facilities x5-0190 for lift.

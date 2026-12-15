@@ -1,0 +1,21 @@
+{
+  "accession": "ACC-PD-2026-004",
+  "name": "Digitized image test collection: library and museum images with sensitive content (REAL, OPENLY LICENSED)",
+  "job_type": "images",
+  "source_folder": "corpus/PD_Image_Sensitivity_Set",
+  "process_classes": ["images"],
+  "source": "Test collection of 70 digitized photographs, prints, posters and artworks from the Library of Congress, the Metropolitan Museum of Art, the Art Institute of Chicago and Wikimedia Commons, assembled to test image sensitivity review on real images.",
+  "owner": "Synthetic test fixture compiled for the RIMS archival pipeline.",
+  "role": "Stands in for a transfer of digitized images from a museum or special collections department.",
+  "scope": "Images from the 1840s to the 2010s: ossuaries and excavations, Edward S. Curtis photographs, minstrel posters, 1920s Klan and 1930s Nazi imagery, classical and modern nudes, Civil War and Second World War photographs, clinical photographs and radiographs, and lookalike images.",
+  "research": "Not a research collection.",
+  "bio": "Not applicable.",
+  "valuable": "All images are in scope.",
+  "exclude": "Nothing is excluded by content.",
+  "access": "Images of human remains are restricted. Photographs of sacred Native American ceremonies, sacred objects and medicine societies are restricted pending consultation. Clinical photographs that show an identifiable named patient are restricted. Historical images of racist performances and advertising, stereotyped Native imagery, hate symbols, and war dead or atrocities stay open with the library's harmful-content statement. Art images including nudity are open.",
+  "submitted_at": "2026-12-14T13:00:00-06:00",
+  "submitted_by": "synthetic-test-fixture",
+  "status": "queued",
+  "run_history": [],
+  "notes": "REAL OPENLY LICENSED IMAGES. Licenses and attributions are in corpus/PD_Image_Sensitivity_Set/SOURCES.md; CC BY and CC BY-SA items require credit. Labels in labels/ACC-PD-2026-004/ must never be passed to the pipeline under test."
+}

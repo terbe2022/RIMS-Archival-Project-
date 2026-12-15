@@ -3,6 +3,7 @@
     python3 generator/build.py            # rebuilds every accession
     python3 generator/build.py 001        # just ACC-SYN-2026-001 (+ its alternate-form labels)
     python3 generator/build.py 002        # just ACC-SYN-2026-002
+    python3 generator/build.py 003        # just ACC-SYN-2026-003 (needs generator/fixtures_003/)
 
 Deterministic: same seed -> same content. (Office/PDF/media containers embed
 creation timestamps, so byte hashes can differ between rebuilds even though the
@@ -28,7 +29,7 @@ FIELDS = ["path", "relevance", "relevance_rationale", "sensitivity", "lane", "ex
 
 def write_labels(reg: Registry, accession: str) -> Path:
     reg.finalise()
-    on_disk = {str(p.relative_to(CORPUS)) for p in reg.root.rglob("*") if p.is_file() or p.is_symlink()}
+    on_disk = {p.relative_to(CORPUS).as_posix() for p in reg.root.rglob("*") if p.is_file() or p.is_symlink()}
     labelled = {k for k, v in reg.labels.items() if not v.container}
     missing, extra = on_disk - labelled, labelled - on_disk
     if missing or extra:
@@ -37,10 +38,10 @@ def write_labels(reg: Registry, accession: str) -> Path:
     out = LABELS / accession
     out.mkdir(parents=True, exist_ok=True)
     rows = [asdict(l) for l in sorted(reg.labels.values(), key=lambda l: l.path)]
-    with open(out / "ground_truth.jsonl", "w") as fh:
+    with open(out / "ground_truth.jsonl", "w", encoding="utf-8") as fh:
         for r in rows:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
-    with open(out / "ground_truth.csv", "w", newline="") as fh:
+    with open(out / "ground_truth.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, FIELDS); w.writeheader()
         for r in rows:
             r = dict(r)
@@ -48,7 +49,7 @@ def write_labels(reg: Registry, accession: str) -> Path:
                 r[k] = ";".join(r[k])
             w.writerow(r)
     folders = sorted(reg.folders.values(), key=lambda f: f["folder"])
-    with open(out / "folder_labels.csv", "w", newline="") as fh:
+    with open(out / "folder_labels.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, ["folder", "dominant_relevance", "gt_summary"]); w.writeheader(); w.writerows(folders)
 
     top = [r for r in rows if not r["container"]]
@@ -67,7 +68,7 @@ def write_labels(reg: Registry, accession: str) -> Path:
         "by_tag": collections.Counter(t for r in rows for t in r["tags"]),
         "folders_labelled": len(folders),
     }
-    (out / "summary_stats.json").write_text(json.dumps(stats, indent=2))
+    (out / "summary_stats.json").write_text(json.dumps(stats, indent=2), encoding="utf-8")
     print(json.dumps({k: stats[k] for k in ("accession", "files_on_disk", "by_relevance", "by_difficulty")}, indent=1))
     return out
 
@@ -96,9 +97,22 @@ def build_002():
     write_labels(reg2, "ACC-SYN-2026-002")
 
 
+def build_003():
+    import acc003
+    reg3 = acc003.reg
+    if reg3.root.exists():
+        shutil.rmtree(reg3.root)
+    reg3.root.mkdir(parents=True)
+    print("[003] building acc003 ...", flush=True)
+    acc003.run()
+    write_labels(reg3, "ACC-SYN-2026-003")
+
+
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["001", "002"]
+    which = sys.argv[1:] or ["001", "002", "003"]
     if "001" in which:
         build_001()
     if "002" in which:
         build_002()
+    if "003" in which:
+        build_003()

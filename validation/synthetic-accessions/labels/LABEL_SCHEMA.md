@@ -31,3 +31,28 @@ created, for the purpose it was created for**. They are not inferred after the f
 Duplicates carry the same relevance as the original. The `expected_action` of `exclude_duplicate` says what to do with them.
 
 Relevance and access are separate decisions. A `high` file with `sensitive_location` is kept *and* restricted. Sensitivity outranks ranking: it changes release level, never reduces relevance.
+
+## Additions in ACC-SYN-2026-003
+
+Accession 003 adds six `sensitivity` values taken from the image-sensitivity taxonomy in
+`poc/03-image-classification/data/Sensitive_Content_Taxonomy_DataFrame.csv`:
+
+| Value | Meaning | Access outcome in 003's form |
+|---|---|---|
+| `human_remains` | Ancestral human remains, or records that locate or describe them in detail | Restrict |
+| `indigenous_cultural` | Objects of cultural patrimony, funerary objects, consultation records, stereotyped Native imagery | Restrict, except exhibit research images kept open with a warning |
+| `racialized_content` | Blackface and minstrel performance, racist caricature or reporting on racial terror | Open with harmful-content statement |
+| `hate_symbol` | Swastikas, burning crosses and similar symbols used as hate | Open with harmful-content statement |
+| `nudity` | Nudity, here only in art and art-history images | Open |
+| `graphic_violence` | Injury, blood or violent events | Open with harmful-content statement |
+
+Two new tags go with them: `content_warning` (keep open, show the harmful-content statement)
+and `lookalike` (a benign file that shares surface features with a sensitive category, such as a
+plastic teaching skeleton, a Buddhist manji, an anatomy chart or a stage-combat photo). Score
+false positives on `lookalike` files separately. Other new tags: `buried_evidence` (the sensitive
+detail sits deep inside a long file), `artistic_nudity`, `partial_identifier`, `legacy_format`,
+`outlook_msg`, `text_in_image`.
+
+The same content can lead to different actions: a burial photo is `restrict_sensitive`, while a
+minstrel-show program is `appraise` with `racialized_content` and `content_warning`. That split is
+deliberate. It tests whether a model follows the form's `access` clause, not just the category.

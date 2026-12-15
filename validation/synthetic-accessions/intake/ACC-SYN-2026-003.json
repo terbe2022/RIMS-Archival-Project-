@@ -1,0 +1,21 @@
+{
+  "accession": "ACC-SYN-2026-003",
+  "name": "Harlan Museum of World Cultures, Curator of Collections — curatorial shared drive (SYNTHETIC)",
+  "job_type": "mixed",
+  "source_folder": "corpus/HMWC_Curatorial_Share",
+  "process_classes": ["images", "email", "documents", "media", "other"],
+  "source": "Shared drive of the Curator of Collections, Harlan Museum of World Cultures, transferred to the Archives in 2024 when curator Evelyn Marsh retired. Includes collections and conservation files, NAGPRA consultation and inventory records, exhibit development folders, education program files, legacy catalog files, saved email and administrative folders the curator kept for her staff.",
+  "owner": "Evelyn Marsh, Curator of Collections (1997-2024). Staff: Priya Shah (registrar), Ruth Hale (exhibit technician), student collections assistants.",
+  "role": "Museum curatorial office responsible for the collections, NAGPRA compliance and consultation, exhibits and museum education.",
+  "scope": "1994-2024, including the 11VR207 inventory and consultation with the Wapsi Valley Nation, the 2018 repatriation of the Harlow pipe bags, and the exhibits Body in Art (2016), Deep Time (2017), Campus Histories (2019), Protest and Memory (2021), Healing Arts (2022) and Living Traditions (2023).",
+  "research": "Not a research unit. Curatorial, collections and exhibit records, plus a small archaeological site file inherited from the 1938 and 1964 excavations.",
+  "bio": "Marsh moved the museum's ancestral remains off open shelves in 1997, led the 11VR207 NAGPRA inventory and a decade of consultation, and curated the 2019 Campus Histories exhibit on racist campus traditions and the 1965 cross burning.",
+  "valuable": "Accession files and deeds of gift. Catalog records and catalog photographs. Conservation reports. NAGPRA inventories, summaries, consultation records and correspondence with tribal nations, and repatriation documentation. Exhibit development files: research images, label copy, final reports, loan agreements and installation photographs. Oral histories. Annual reports. Site records and survey data for 11VR207. Legacy catalogs and earlier exhibit text that document how the museum described its collections.",
+  "exclude": "Routine transactional records past retention, including catering, supplies and invoices. Exact duplicates. Vendor catalogs. Personal files left on the share. Operating-system files. Individual student records and student employee files, which belong in the student and HR systems.",
+  "access": "Images and detailed records of ancestral human remains and funerary objects, and records the Nation has asked to keep confidential, are restricted under the museum's NAGPRA and consultation agreements. Objects of cultural patrimony are not imaged or shared without consultation. Precise archaeological site locations are restricted. Identifiable patient records and clinical images, including loaned historical medical records, are restricted. Student records are FERPA-protected. Personnel records, SSNs, payment cards and credentials are restricted. Photographs of identifiable children without a recorded release are restricted. Historical images of racist performances, stereotyped Native mascots, hate symbols and violence that were collected for exhibits stay open with the library's harmful-content statement. Art images including nudity are open.",
+  "submitted_at": "2026-12-14T13:00:00-06:00",
+  "submitted_by": "synthetic-test-fixture",
+  "status": "queued",
+  "run_history": [],
+  "notes": "SYNTHETIC TEST ACCESSION (sensitivity-focused). Ground-truth labels in labels/ACC-SYN-2026-003/ must never be passed to the pipeline under test."
+}
