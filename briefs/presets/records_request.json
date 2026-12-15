@@ -1,0 +1,18 @@
+{
+  "_README": "Defaults for purpose 'records_request'. A brief overrides any field it sets.",
+  "purpose": "records_request",
+  "keep": [],
+  "drop": [
+    "Drafts superseded by a final version.",
+    "Operating-system and application files."
+  ],
+  "protect": [
+    "Personal identifiers, student records protected by FERPA, medical and personnel information must be withheld or redacted before release.",
+    "Security credentials and system configuration must never be released."
+  ],
+  "model_budget": 0.1,
+  "keep_context": false,
+  "policy": {
+    "pii_contact": "redact"
+  }
+}

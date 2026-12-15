@@ -1,0 +1,14 @@
+{
+  "_README": "Defaults for purpose 'corpus_building'. A brief overrides any field it sets.",
+  "purpose": "corpus_building",
+  "keep": [],
+  "drop": [
+    "Files with personal identifiers unless they can be redacted.",
+    "Operating-system files and duplicates."
+  ],
+  "protect": [
+    "Personal identifiers are redacted; culturally sensitive material is restricted pending consultation."
+  ],
+  "model_budget": 0.15,
+  "keep_context": false
+}

@@ -1,0 +1,10 @@
+{
+  "id": "RQ-2026-001",
+  "purpose": "research_question",
+  "title": "Repatriation consultations at a university museum, 2015-2019",
+  "question": "Which files document NAGPRA consultation, repatriation of ancestral remains and funerary objects, and correspondence with tribal historic preservation officers between 2015 and 2019?",
+  "about": "A historian studying how one university museum handled repatriation after its 2015 inventory review.",
+  "keep": ["Meeting notes, letters and emails with tribal representatives.", "Inventories and summaries of human remains and cultural items under NAGPRA."],
+  "drop": ["Exhibit design, gift shop and event planning files."],
+  "model_profile": "offline"
+}

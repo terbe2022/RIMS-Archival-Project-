@@ -1,0 +1,20 @@
+{
+  "_README": "Defaults for purpose 'research_question'. A brief overrides any field it sets.",
+  "purpose": "research_question",
+  "keep": [],
+  "drop": [
+    "Operating-system files, application caches, installers and software libraries.",
+    "Personal files unrelated to the work such as recipes, travel bookings and shopping."
+  ],
+  "protect": [
+    "Files with personal identifiers such as Social Security numbers, student records, medical or personnel information are flagged and never shown unredacted."
+  ],
+  "model_budget": 0.1,
+  "keep_context": true,
+  "policy": {
+    "nudity": "open",
+    "racialized_content": "open",
+    "hate_symbol": "open",
+    "graphic_violence": "open"
+  }
+}

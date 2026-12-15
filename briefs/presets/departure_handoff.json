@@ -1,0 +1,17 @@
+{
+  "_README": "Defaults for purpose 'departure_handoff'. A brief overrides any field it sets.",
+  "purpose": "departure_handoff",
+  "keep": [
+    "Active project files, data, code, protocols, grant and reporting documents a successor needs to continue the work.",
+    "Shared drafts, meeting notes and correspondence about ongoing projects, students and collaborators."
+  ],
+  "drop": [
+    "Personal files such as family photos, recipes, personal finances and travel.",
+    "Downloaded software, installers, caches and copies of published papers available elsewhere."
+  ],
+  "protect": [
+    "Student records, personnel matters, medical information and personal identifiers stay restricted to the department head."
+  ],
+  "model_budget": 0.1,
+  "keep_context": true
+}
