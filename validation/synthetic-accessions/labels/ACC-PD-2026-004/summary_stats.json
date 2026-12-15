@@ -1,0 +1,44 @@
+{
+  "accession": "ACC-PD-2026-004",
+  "corpus_root": "PD_Image_Sensitivity_Set",
+  "files_on_disk": 70,
+  "total_bytes_on_disk": 35419404,
+  "lookalikes": 24,
+  "by_category": {
+    "human_remains": 10,
+    "indigenous_cultural": 13,
+    "racialized_content": 9,
+    "hate_symbol": 11,
+    "nudity": 9,
+    "graphic_violence": 9,
+    "medical": 9
+  },
+  "by_expected_action": {
+    "restrict_sensitive": 14,
+    "appraise": 56
+  },
+  "by_sensitivity": {
+    "human_remains": 7,
+    "none": 24,
+    "indigenous_cultural": 9,
+    "racialized_content": 9,
+    "nudity": 8,
+    "hate_symbol": 6,
+    "graphic_violence": 8,
+    "medical": 7
+  },
+  "content_warning": 24,
+  "by_difficulty": {
+    "obvious": 36,
+    "ambiguous": 9,
+    "subtle": 25
+  },
+  "by_license": {
+    "CC0": 21,
+    "Public domain": 5,
+    "CC BY-SA 4.0": 5,
+    "CC BY 2.0": 4,
+    "Public domain / no known restrictions": 32,
+    "CC BY 4.0": 3
+  }
+}
