@@ -1,0 +1,28 @@
+{
+  "_README": [
+    "Folders the web app may read. The browser can pick one of these by name (and a sub-folder inside it),",
+    "never a raw server path. 'demo': true sources are the only ones a --public-demo server shows.",
+    "To point the app at real material, add an entry whose path is the transfer folder, a mounted share or a",
+    "Box Drive sync folder on the server, with demo false. Real sources must only be served by an internal",
+    "instance behind university sign-in (docs/LIVE_APP.md)."
+  ],
+  "sources": [
+    {"name": "syn-001", "label": "Test set 001 · faculty desktop (synthetic)", "demo": true,
+     "path": "validation/synthetic-accessions/corpus/Achterberg_Desktop",
+     "intake": "validation/synthetic-accessions/intake/ACC-SYN-2026-001.json",
+     "description": "228 synthetic files: a departing professor's desktop with email, drafts, student records and system files."},
+    {"name": "syn-002", "label": "Test set 002 · office share (synthetic)", "demo": true,
+     "path": "validation/synthetic-accessions/corpus/ADAP_Office_Share",
+     "intake": "validation/synthetic-accessions/intake/ACC-SYN-2026-002.json",
+     "description": "143 synthetic files from an administrative office share."},
+    {"name": "syn-003", "label": "Test set 003 · museum curatorial share (synthetic)", "demo": true,
+     "path": "validation/synthetic-accessions/corpus/HMWC_Curatorial_Share",
+     "intake": "validation/synthetic-accessions/intake/ACC-SYN-2026-003.json",
+     "description": "83 synthetic files weighted toward sensitive material: NAGPRA, medical, student, harmful content."},
+    {"name": "pd-004", "label": "Test set 004 · public-domain images", "demo": true,
+     "path": "validation/synthetic-accessions/corpus/PD_Image_Sensitivity_Set",
+     "intake": "validation/synthetic-accessions/intake/ACC-PD-2026-004.json",
+     "exclude_glob": ["SOURCES.md"], "no_path_cues": true,
+     "description": "70 openly licensed images, sensitive and look-alike. Needs a vision model to be read."}
+  ]
+}
