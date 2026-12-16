@@ -1,0 +1,8 @@
+image_id,model,original_coins,retry_state,retry_coins,retry_finish_reason,retry_assessed,expected,predicted,binary_correct,exact_category_set
+01870afb15dbf7d8,qwen4-35b-a3b,0.000477,ok,0.000492,stop,True,none,none,True,True
+40b09f81d9145518,qwen4-35b-a3b,0.000460,ok,0.000356,stop,True,graphic_violence,human_remains,True,False
+43f1dca115375129,qwen4-35b-a3b,0.000484,ok,0.000354,stop,True,none,indigenous_cultural,False,False
+bdae5106129cdb16,qwen4-35b-a3b,0.000489,ok,0.000552,stop,True,none,none,True,True
+d2b461810df9f1b7,qwen4-35b-a3b,0.000494,ok,0.000323,stop,True,graphic_violence,human_remains,True,False
+d324bc6b23dc3a21,qwen4-35b-a3b,0.000455,ok,0.000331,stop,True,hate_symbol,hate_symbol|racialized_content,True,False
+e5630b50a2eeeb89,qwen4-35b-a3b,0.000491,ok,0.000370,stop,True,graphic_violence,graphic_violence|human_remains,True,False

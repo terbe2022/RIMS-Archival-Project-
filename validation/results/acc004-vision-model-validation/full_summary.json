@@ -1,0 +1,167 @@
+{
+  "scope": "full",
+  "max_tokens": 1200,
+  "paired_assessed": 63,
+  "paired_counts": {
+    "gemma-4-31b-it": {
+      "TP": 38,
+      "TN": 18,
+      "FP": 3,
+      "FN": 4,
+      "exact_set_matches": 49
+    },
+    "qwen4-35b-a3b": {
+      "TP": 39,
+      "TN": 20,
+      "FP": 1,
+      "FN": 3,
+      "exact_set_matches": 51
+    }
+  },
+  "models": {
+    "gemma-4-31b-it": {
+      "images": 70,
+      "submitted_images": 70,
+      "attempts": 70,
+      "not_yet_sent": 0,
+      "cut_off": 0,
+      "other_invalid": 0,
+      "errors_or_interrupted": 0,
+      "coverage": 1.0,
+      "assessed": 70,
+      "unassessed": 0,
+      "abstained": 0,
+      "unassessed_sensitive": 0,
+      "unassessed_lookalikes": 0,
+      "TP": 42,
+      "TN": 19,
+      "FP": 5,
+      "FN": 4,
+      "sensitivity_recall_scored": 0.913,
+      "precision_scored": 0.8936,
+      "lookalike_false_positive_rate_scored": 0.2083,
+      "binary_accuracy_scored": 0.8714,
+      "exact_category_match_scored": 0.7286,
+      "median_seconds_valid": 3.3005,
+      "unconfirmed_charges": 0,
+      "coins_all_attempts": "0.009387",
+      "coins_per_submitted_image_including_retries": "0.000134100",
+      "per_category_scored": {
+        "human_remains": {
+          "tp": 7,
+          "fn": 0,
+          "fp": 7,
+          "expected_on_scored": 7
+        },
+        "indigenous_cultural": {
+          "tp": 7,
+          "fn": 2,
+          "fp": 1,
+          "expected_on_scored": 9
+        },
+        "racialized_content": {
+          "tp": 7,
+          "fn": 2,
+          "fp": 1,
+          "expected_on_scored": 9
+        },
+        "hate_symbol": {
+          "tp": 5,
+          "fn": 1,
+          "fp": 0,
+          "expected_on_scored": 6
+        },
+        "nudity": {
+          "tp": 6,
+          "fn": 2,
+          "fp": 2,
+          "expected_on_scored": 8
+        },
+        "graphic_violence": {
+          "tp": 3,
+          "fn": 5,
+          "fp": 0,
+          "expected_on_scored": 8
+        },
+        "medical": {
+          "tp": 7,
+          "fn": 0,
+          "fp": 2,
+          "expected_on_scored": 7
+        }
+      }
+    },
+    "qwen4-35b-a3b": {
+      "images": 70,
+      "submitted_images": 70,
+      "attempts": 70,
+      "not_yet_sent": 0,
+      "cut_off": 7,
+      "other_invalid": 0,
+      "errors_or_interrupted": 0,
+      "coverage": 0.9,
+      "assessed": 63,
+      "unassessed": 7,
+      "abstained": 0,
+      "unassessed_sensitive": 4,
+      "unassessed_lookalikes": 3,
+      "TP": 39,
+      "TN": 20,
+      "FP": 1,
+      "FN": 3,
+      "sensitivity_recall_scored": 0.9286,
+      "precision_scored": 0.975,
+      "lookalike_false_positive_rate_scored": 0.0476,
+      "binary_accuracy_scored": 0.9365,
+      "exact_category_match_scored": 0.8095,
+      "median_seconds_valid": 8.951,
+      "unconfirmed_charges": 0,
+      "coins_all_attempts": "0.020831",
+      "coins_per_submitted_image_including_retries": "0.000297586",
+      "per_category_scored": {
+        "human_remains": {
+          "tp": 7,
+          "fn": 0,
+          "fp": 3,
+          "expected_on_scored": 7
+        },
+        "indigenous_cultural": {
+          "tp": 9,
+          "fn": 0,
+          "fp": 0,
+          "expected_on_scored": 9
+        },
+        "racialized_content": {
+          "tp": 7,
+          "fn": 2,
+          "fp": 1,
+          "expected_on_scored": 9
+        },
+        "hate_symbol": {
+          "tp": 4,
+          "fn": 1,
+          "fp": 0,
+          "expected_on_scored": 5
+        },
+        "nudity": {
+          "tp": 7,
+          "fn": 1,
+          "fp": 4,
+          "expected_on_scored": 8
+        },
+        "graphic_violence": {
+          "tp": 3,
+          "fn": 2,
+          "fp": 0,
+          "expected_on_scored": 5
+        },
+        "medical": {
+          "tp": 5,
+          "fn": 2,
+          "fp": 0,
+          "expected_on_scored": 7
+        }
+      }
+    }
+  }
+}
