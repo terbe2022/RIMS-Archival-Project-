@@ -1,6 +1,6 @@
 # ACC-PD-2026-004 vision model comparison
 
-Gauri Bhasin · 15 December 2026 · Quantitative evaluation completed, independent grading pending
+Gauri Bhasin · Model run 15 December 2026 · Quantitative evaluation and archival review complete, frontier judging pending
 
 This retrospective record describes the settings and scores of an existing experiment. The run date is operator-reported. No design freeze date, preregistration or agreed selection threshold is documented. [Issue #62](https://github.com/terbe2022/RIMS-Archival-Project-/issues/62) concerns a different three-model comparison. This study does not close that issue.
 
@@ -47,12 +47,12 @@ The [verifier](scripts/verify_exported_results.py) checks the exported schemas, 
 | [resume_004.py](scripts/resume_004.py) | Original continuation and reporting. The default checks local status. Resume and length-retry modes can incur charges. Its first-attempt reports are the basis of the sanitized scores. |
 | [build_description_review.py](scripts/build_description_review.py) | Creates a fresh private review and assignment key from full local exports. The public copy omits the original shuffle seed to protect blinding. |
 
-Use only the verifier to audit this snapshot. The original runners use a private working directory under the user's home folder and read any live key from the environment. Report modes write **unsanitized** files. Never point them at this results folder. The review builder requires an explicit folder outside this checkout and refuses to replace existing outputs. Preserve the ongoing review and its private key. Regenerating the review would change the assignment.
+Use only the verifier to audit this snapshot. The original runners use a private working directory under the user's home folder and read any live key from the environment. Report modes write **unsanitized** files. Never point them at this results folder. The review builder requires an explicit folder outside this checkout and refuses to replace existing outputs. Preserve the completed review and its private key. Regenerating the review would change the assignment.
 
 The two inference runners and the seven CSV/JSON exports are preserved as supplied. Preparation and review safeguards and the expanded offline checks are publication changes. The Markdown analysis is derived from the exports. Raw checkpoints, full replies, evidence text, identifying local paths, blind codes, assignment keys and reviewer exports are excluded.
 
-## Grading still pending
+## Archival review and pending independent judging
 
-Gauri completed an exploratory review of 15 images using AI-assisted preliminary scoring and personal verification. Joanne Kaczmarek, University Archivist, is conducting an independent review. Her results are pending. Any later contribution to this branch requires review and sanitization.
+Gauri completed an exploratory review of 15 images using AI-assisted preliminary scoring and personal verification. Joanne Kaczmarek, University Archivist, completed the [blind review of all 70 image pairs](../../results/acc004-vision-model-validation/archival-description-review.md). Her aggregate ratings are reported separately from Gauri's pilot.
 
 That five-criterion archival exercise supplements the prescribed [frontier judging](../../FRONTIER-JUDGING.md) and [four-dimension rubric](../../GRADING.md). Two independent judges, their evidence and disagreement analysis are outstanding. Confirm the image-specific rubric, data boundary, funded access and spending cap before any paid judging. Self-consistency under repeated identical settings has not been measured.

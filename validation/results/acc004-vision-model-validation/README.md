@@ -13,4 +13,4 @@ Gemma supplied a usable answer to every image on the first pass. Qwen raised few
 
 The structured exports omit descriptions, evidence text, private paths, blind codes and reviewer data. Files for this study include no source images, response checkpoints, identity keys or standalone review pages. The original fixture contains real historical material. See the [data boundary and limitations](../../experiments/acc004-vision-model-validation/README.md) before considering any further use.
 
-Joanne Kaczmarek's independent archival review is in progress. Independent frontier judging and self-consistency testing remain open.
+Joanne Kaczmarek completed the [blind description review](archival-description-review.md) of all 70 pairs. The summary compares her preferences with the corresponding models’ sensitivity decisions against the reference labels. Independent frontier judging and self-consistency testing remain open.
