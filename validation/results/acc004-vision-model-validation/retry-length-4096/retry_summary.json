@@ -1,0 +1,20 @@
+{
+  "scope": "length follow-up only",
+  "max_tokens": 4096,
+  "models": {
+    "gemma-4-31b-it": {
+      "eligible": 0,
+      "attempted": 0,
+      "recovered": 0,
+      "binary_correct": 0,
+      "followup_coins": "0"
+    },
+    "qwen4-35b-a3b": {
+      "eligible": 7,
+      "attempted": 7,
+      "recovered": 7,
+      "binary_correct": 6,
+      "followup_coins": "0.002778"
+    }
+  }
+}

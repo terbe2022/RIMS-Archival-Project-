@@ -1,0 +1,9 @@
+# Preserve the seven Windows exports byte for byte, including CRLF.
+# Treat CR as part of the line ending and keep whitespace checks active.
+/inputs.csv -text whitespace=cr-at-eol
+/full_scores.csv -text whitespace=cr-at-eol
+/full_summary.json -text whitespace=cr-at-eol
+/protocol.json -text whitespace=cr-at-eol
+retry-length-4096/protocol.json -text whitespace=cr-at-eol
+retry-length-4096/retry_scores.csv -text whitespace=cr-at-eol
+retry-length-4096/retry_summary.json -text whitespace=cr-at-eol
