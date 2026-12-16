@@ -78,6 +78,8 @@ def main() -> int:
     ap.add_argument("--allow-remote", action="store_true", help="permit a remote model profile (e.g. lumen)")
     ap.add_argument("--model-budget", type=float, default=None, help="max share of files sent to a model")
     ap.add_argument("--no-images", action="store_true", help="skip perceptual hashing")
+    ap.add_argument("--reuse-model-outputs", metavar="SEMANTIC_LAYER_JSONL",
+                    help="re-triage using model outputs saved in an earlier run (matched by path); no model calls")
     ap.add_argument("--no-path-cues", action="store_true",
                     help="ignore folder/file names as sensitivity evidence (for evaluation sets whose folders name the answer)")
     ap.add_argument("--name-detector", default="heuristic", choices=["heuristic", "spacy", "presidio"])
@@ -139,12 +141,28 @@ def main() -> int:
     timings["score+triage"] = time.perf_counter() - s
 
     enrich_report = {"called": 0, "reason": "offline profile; deterministic layer only"}
-    if not mdl.offline:
+    if args.reuse_model_outputs:
+        # Re-triage with model outputs saved by an earlier run: no model calls.
+        prior = {}
+        for line in open(args.reuse_model_outputs, encoding="utf-8"):
+            r = json.loads(line)
+            if r.get("model"):
+                prior[r["path"]] = r["model"]
+        n = 0
+        for rec in records:
+            if rec["path"] in prior:
+                rec["model"] = prior[rec["path"]]
+                n += 1
+        scores = triage.score(rows, records, b, use_embeddings=args.embeddings)
+        results = triage.assign(rows, records, b, scores, text_by_uid)
+        enrich_report = {"called": 0, "reused": n, "reason": f"model outputs reused from {args.reuse_model_outputs}"}
+    elif not mdl.offline:
         s = time.perf_counter()
         rows_by = {r["file_uid"]: r for r in rows}
         tr_by = {t["file_uid"]: t for t in results}
         enrich_report = semantic.enrich(records, mdl, rows_by, context=f"{b.question} {b.about}",
-                                        budget=budget, triage_rows=tr_by, text_by_uid=text_by_uid)
+                                        budget=budget, triage_rows=tr_by, text_by_uid=text_by_uid,
+                                        use_path_cues=not args.no_path_cues)
         scores = triage.score(rows, records, b, use_embeddings=args.embeddings)
         results = triage.assign(rows, records, b, scores, text_by_uid)
         timings["model"] = time.perf_counter() - s

@@ -142,12 +142,51 @@ def _canonical_rank(row: dict) -> tuple:
         # even when it sits deeper.
         1 if _HOLDING_RE.search(path) else 0,
         1 if _DEVICE_NAME_RE.match(name) else 0,
+        # Prefer the copy filed with other versions of the same document (its
+        # drafts or later revisions in the same folder or below it): that is
+        # the creator's own filing of the document, the others are reference
+        # copies dropped elsewhere (2026-12-15).
+        -int(row.get("_version_family") or 0),
         # Then the oldest copy: the original predates its copies. Unknown
         # dates sort last rather than first.
         str(row.get("mtime") or "9999"),
         row.get("depth", 0),
         row.get("path_norm") or "",
     )
+
+
+_VERSION_WORDS = re.compile(
+    r"^(final|approved|draft|drafts|revised|revision|rev|v\d*[a-z]?|version|copy|old|new|current|"
+    r"clean|tracked|edits?|redline|signed|\d+)$", re.I)
+
+
+def doc_stem(filename: str) -> str:
+    """'AI_Policy_FINAL_approved_2016-02.pdf' and 'AI_Policy_REVISED_2021_FINAL.docx' -> 'ai policy'."""
+    base = filename.rsplit(".", 1)[0] if "." in filename else filename
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", base) if w and not _VERSION_WORDS.match(w)]
+    return " ".join(w.lower() for w in words[:3])
+
+
+def _parent(path: str) -> str:
+    return path.rsplit("/", 1)[0] if "/" in path else ""
+
+
+def _family_index(rows: list[dict]) -> dict[str, list[tuple[str, str]]]:
+    idx: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for r in rows:
+        stem = doc_stem(r.get("filename") or "")
+        if stem:
+            idx[stem].append((r.get("path_norm") or "", r.get("content_sha256") or ""))
+    return idx
+
+
+def _family_size(row: dict, sha: str, idx: dict) -> int:
+    """Files with the same document stem, different content, in this copy's folder or below it."""
+    stem = doc_stem(row.get("filename") or "")
+    folder = _parent(row.get("path_norm") or "")
+    if not stem or not folder:
+        return 0
+    return sum(1 for p, h in idx.get(stem, ()) if h != sha and p.startswith(folder + "/"))
 
 
 def collapse_exact(rows: list[dict]) -> int:
@@ -161,13 +200,18 @@ def collapse_exact(rows: list[dict]) -> int:
         if h and r.get("size_bytes"):
             groups[h].append(r)
 
+    family = _family_index(rows) if any(len(m) > 1 for m in groups.values()) else {}
     n = 0
     for h, members in groups.items():
         if len(members) < 2:
             for m in members:
                 m["duplicate_count"] = 1
             continue
+        for m in members:
+            m["_version_family"] = _family_size(m, h, family)
         members.sort(key=_canonical_rank)
+        for m in members:
+            m.pop("_version_family", None)
         keeper = members[0]
         keeper["duplicate_count"] = len(members)
         for dup in members[1:]:

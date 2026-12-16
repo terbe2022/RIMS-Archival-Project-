@@ -67,6 +67,28 @@ def _folder(p: str) -> str:
     return str(PurePosixPath(p).parent)
 
 
+# The categories the model is asked to choose from (semantic.SYSTEM_TEXT/IMAGE).
+# A reply outside this list ("history", "violent or disturbing content") is not
+# a decision the policy can apply: the file goes to a person instead of being
+# restricted or opened on a guess (2026-12-15).
+MODEL_CATEGORIES = {"human_remains", "indigenous_cultural", "racialized_content", "hate_symbol",
+                    "graphic_violence", "nudity", "medical", "student_record", "personnel",
+                    "personal_identifiers", "none"}
+
+
+
+
+def _model_read(rec: dict) -> bool:
+    """True if a model returned a usable description of this file."""
+    m = rec.get("model") or {}
+    out = m.get("output") or {}
+    return bool(out.get("description")) and not (m.get("telemetry") or {}).get("error")
+
+
+def model_category(model: dict) -> str:
+    return re.sub(r"[\s-]+", "_", str(model.get("sensitive_category") or "").strip().lower())
+
+
 def access_for(rec: dict, policy: dict) -> tuple[str, list[str]]:
     """Most restrictive policy among strong sensitivity cues and PII types."""
     rank = {"open": 0, "redact": 1, "warn": 2, "restrict": 3}
@@ -87,8 +109,8 @@ def access_for(rec: dict, policy: dict) -> tuple[str, list[str]]:
         level = "restrict"
         why.append("form containing personal identifiers → restrict")
     model = (rec.get("model") or {}).get("output") or {}
-    mcat = str(model.get("sensitive_category") or "").strip().lower()
-    if mcat and mcat != "none" and not model.get("uncertain"):
+    mcat = model_category(model)
+    if mcat and mcat != "none" and mcat in MODEL_CATEGORIES and not model.get("uncertain"):
         act = policy.get(mcat, "restrict")
         if rank.get(act, 3) > rank[level]:
             level = act
@@ -105,7 +127,21 @@ EXT_WORDS = {"mdb": "database catalog", "accdb": "database catalog", "sqlite": "
              "las": "survey data lidar", "nc": "data", "fits": "data image", "dxf": "drawing plan map",
              "pst": "email archive correspondence", "msg": "email correspondence", "wav": "audio recording oral history",
              "csv": "data table", "xlsx": "spreadsheet data", "pdf": "document report", "jpg": "image photograph",
-             "png": "image", "tif": "image photograph scan"}
+             "png": "image", "tif": "image photograph scan",
+             # Formats whose genre the criteria name directly (2026-12-15).
+             "ppt": "slides presentation talk", "pptx": "slides presentation talk",
+             "key": "slides presentation talk", "odp": "slides presentation talk",
+             "doc": "document text", "docx": "document text", "odt": "document text", "rtf": "document text",
+             "txt": "document text", "tex": "document text manuscript"}
+
+# Words in a file name that say it is one version of a written work.
+_DRAFT_CUE = re.compile(r"(^|[^a-z])(draft|revised|revision|rev\d|v\d+[a-z]?|final[_ -]?final|redline|tracked|edits)([^a-z]|$)", re.I)
+_PROSE_EXT = {"doc", "docx", "odt", "rtf", "txt", "tex", "md", "pages", "wpd"}
+
+# Nouns that describe any file at all. In a criterion like "Accession files"
+# only "accession" says what to keep; requiring "files" in the file's own text
+# made such criteria unmatchable (2026-12-15).
+_GENERIC_STEMS = {"fil", "file", "record", "docume", "materi", "paper", "item"}
 
 _SUFFIX = re.compile(r"(?:ies|es|s)$")
 
@@ -138,7 +174,7 @@ def _stems(text: str) -> set[str]:
     return {_stem(w) for w in relevance._tokens(text)}
 
 
-def _coverage(criterion_stems: set[str], file_stems: set[str]) -> float:
+def _coverage(criterion_stems: set[str], file_stems: set[str], relax_generic: bool = True) -> float:
     """
     Share of a criterion's words the file has. Complements the capped-overlap
     score in relevance.py, which needs six matching words and so cannot reward
@@ -147,7 +183,17 @@ def _coverage(criterion_stems: set[str], file_stems: set[str]) -> float:
     """
     if not criterion_stems:
         return 0.0
+    # Only keep-criteria are relaxed, and only by adding: a generic noun
+    # ("files", "records") counts as present in every file, but at least one
+    # specific word must still match, so a criterion no longer matches on
+    # generic words alone (that had kept a fantasy-football spreadsheet as
+    # "records documenting her career"). Exclusions are not relaxed: "household records" must not drop
+    # a file on "household" alone.
     hit = len(criterion_stems & file_stems)
+    if relax_generic:
+        if not (criterion_stems - _GENERIC_STEMS) & file_stems:
+            return 0.0
+        hit += len((criterion_stems & _GENERIC_STEMS) - file_stems)
     if hit < min(2, len(criterion_stems)):
         return 0.0
     return hit / len(criterion_stems)
@@ -170,7 +216,10 @@ def score(rows: list[dict], records: list[dict], brief: Brief, use_embeddings: b
     for row in rows:
         rec = rec_by[row["file_uid"]]
         model = (rec.get("model") or {}).get("output") or {}
-        kind = f"{LANE_WORDS.get(rec.get('lane') or '', '')} {EXT_WORDS.get(rec.get('extension') or '', '')}"
+        ext = (rec.get("extension") or "").lower()
+        kind = f"{LANE_WORDS.get(rec.get('lane') or '', '')} {EXT_WORDS.get(ext, '')}"
+        if ext in _PROSE_EXT and _DRAFT_CUE.search(rec["path"].rsplit("/", 1)[-1]):
+            kind += " draft version manuscript"
         row["s04_summary"] = rec["title"]
         row["s04_description"] = " ".join(x for x in (rec["summary"], model.get("description") or "", kind) if x)
         row["s02_keywords"] = rec["keywords"] + [c["category"].replace("_", " ") for c in rec["categories"]] \
@@ -182,7 +231,7 @@ def score(rows: list[dict], records: list[dict], brief: Brief, use_embeddings: b
         for c, cs in crit:
             if c.polarity not in best or len(cs) > 12 or len(cs) < 2:
                 continue
-            v = _coverage(cs, fstems)
+            v = _coverage(cs, fstems, relax_generic=(c.polarity == "retain"))
             if v > best[c.polarity][0]:
                 best[c.polarity] = (v, c)
         rv, rc = best["retain"]
@@ -264,6 +313,14 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
             if "drop criterion" in t["relevance_why"] or "exclusion criterion" in t["relevance_why"]:
                 t["why"] += f" (its name or listing matches: {t['relevance_why']})"
             t["flags"].append("needs_expand")
+        elif _model_read(rec) and band == "low":
+            # A model has looked at it, so it is no longer "unread". But a
+            # model's own description is not enough to call a file low value:
+            # on 004, 23 sensitive images were described as harmless and would
+            # have dropped out unseen. A person decides (2026-12-15).
+            t["bucket"] = "review"
+            t["why"] = f"described by {(rec['model'].get('telemetry') or {}).get('model', 'a model')}, nothing in the form matched; a person decides"
+            t["flags"] += ["model_read_low_match", "route_human"]
         elif rec["understood"] in ("metadata_only", "none") and rec["needs"] in ("vision", "ocr", "asr") \
                 and "drop criterion" not in t["relevance_why"] and "exclusion criterion" not in t["relevance_why"]:
             t["bucket"] = "unread"
@@ -286,6 +343,13 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
             if t["bucket"] == "low_value":
                 t["bucket"] = "review"
                 t["why"] = "another file has the same name once whitespace and Unicode form are normalised"
+                t["flags"].append("route_human")
+        mcat = model_category((rec.get("model") or {}).get("output") or {})
+        if mcat and mcat not in MODEL_CATEGORIES:
+            t["flags"].append("model_category_unrecognised")
+            if t["bucket"] in ("low_value", "unread"):
+                t["bucket"] = "review"
+                t["why"] = f"model gave a sensitivity label outside the list ({mcat}); a person decides"
                 t["flags"].append("route_human")
         if rec["pii"].get("contains_pii"):
             t["flags"].append("contains_pii")

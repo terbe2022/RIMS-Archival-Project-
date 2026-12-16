@@ -384,3 +384,144 @@ def test_policy_properly_named_copy_is_the_keeper():
         assert rows[1].get("duplicate_of") is None
         assert rows[0]["duplicate_of"] == "doc"
         assert rows[0]["duplicate_count"] == rows[1]["duplicate_count"] == 2
+
+
+# ------------------------------------- vision prompt: no name when cues off --
+class _SpyBackend:
+    def __init__(self):
+        self.prompts = []
+
+    def describe(self, system, user, image_path=None, schema=None):
+        self.prompts.append(user)
+        return {"title": "x", "description": "y"}, {"backend": "spy"}
+
+
+class _SpyModels:
+    offline = False
+
+    def __init__(self):
+        self.b = _SpyBackend()
+
+    def has(self, role):
+        return True
+
+    def backend(self, role):
+        return self.b
+
+    def report(self):
+        return {}
+
+
+@pytest.mark.parametrize("cues", [True, False])
+def test_vision_prompt_withholds_name_when_path_cues_off(cues):
+    from workbench import semantic
+    r = rec("hate_symbol/R07_swastika_flag_rally.jpg", needs="vision", understood="metadata_only",
+            lane="image", title="R07 swastika flag rally", keywords=["swastika", "rally"])
+    m = _SpyModels()
+    semantic.enrich([r], m, {r["file_uid"]: {"path_raw": "/nonexistent.jpg"}}, budget=1.0,
+                    use_path_cues=cues)
+    prompt = m.b.prompts[0]
+    assert ("swastika" in prompt) is cues and ("R07" in prompt) is cues
+
+
+def test_model_output_coerced_to_schema_types():
+    """LLaVA in json mode returned subjects as objects; scoring crashed after
+    every model call had been spent (2026-12-15)."""
+    from workbench import semantic
+    out = semantic.coerce_output({"title": "x", "description": {"text": "a ledger"},
+                                  "subjects": [{"name": "war"}, "history", None, ["a", "b"]],
+                                  "confidence": "0.8", "uncertain": "yes"})
+    assert out["subjects"] == ["war", "history", "a b"]
+    assert out["description"] == "a ledger" and out["confidence"] == 0.8 and out["uncertain"] is True
+    assert semantic.coerce_output("not json") is None
+
+
+@pytest.mark.parametrize("cat,bucket,access", [
+    ("History", "review", "open"),                        # off-list label: a person decides
+    ("graphic violence", "keep_with_warning", "warn"),    # on-list, loosely written; policy = warn
+    ("none", "review", "open"),                           # model read it, nothing matched: a person decides
+])
+def test_model_category_outside_list_goes_to_review(cat, bucket, access):
+    r = rec("img/p1.jpg", needs="vision", understood="metadata_only", lane="image",
+            model={"output": {"title": "t", "description": "d", "sensitive_category": cat, "confidence": 0.9}})
+    t = assign([r])["img/p1.jpg"]
+    assert t["bucket"] == bucket and t["access"] == access
+
+
+def _img(**out):
+    o = {"title": "t", "description": "a photo of a field", "sensitive_category": "none"}
+    o.update(out)
+    return rec("img/p.jpg", needs="vision", understood="metadata_only", lane="image",
+               model={"output": o, "telemetry": {"model": "m", "error": None}})
+
+
+@pytest.mark.parametrize("out,bucket", [
+    ({"confidence": 0.9}, "review"),                          # even a confident read: a person decides
+    ({"confidence": 0.4}, "review"),                          # unsure read: a person decides
+    ({"confidence": 0.9, "uncertain": True}, "review"),
+    ({}, "review"),                                           # no confidence given
+])
+def test_model_read_image_is_no_longer_unread(out, bucket):
+    t = assign([_img(**out)])["img/p.jpg"]
+    assert t["bucket"] == bucket
+
+
+def test_unread_image_without_model_still_waits():
+    t = assign([rec("img/p.jpg", needs="vision", understood="metadata_only", lane="image")])["img/p.jpg"]
+    assert t["bucket"] == "unread"
+
+
+# ---- remaining high-relevance losses (2026-12-15): general rules, no filenames ----
+from workbench import stage02a as _s2a
+from workbench.triage import _coverage, _stems
+
+
+def test_generic_nouns_do_not_block_a_criterion():
+    # "Accession files": a file about an accession ledger matches without the word "files".
+    assert _coverage(_stems("Accession files"), _stems("HMWC 1911.04 accession ledger p.12")) == 1.0
+    # A generic noun alone never matches; a specific word must.
+    assert _coverage(_stems("files and records"), _stems("any file record")) == 0.0
+    assert _coverage(_stems("Accession files"), _stems("garden plan")) == 0.0
+    # Exclusions are not relaxed.
+    assert _coverage(_stems("household records"), _stems("household budget"), relax_generic=False) == 0.0
+
+
+def test_relaxing_generic_nouns_never_removes_a_match():
+    crit, f = _stems("records documenting the lab history"), _stems("lab history records spreadsheet")
+    assert _coverage(crit, f) >= _coverage(crit, f, relax_generic=False)
+
+
+@pytest.mark.parametrize("name,stem", [
+    ("AI_Policy_FINAL_approved_2016-02.pdf", "ai policy"),
+    ("AI_Policy_REVISED_2021_FINAL.docx", "ai policy"),
+    ("Minutes_2015-10-08.docx", "minutes"),
+])
+def test_doc_stem_drops_version_words(name, stem):
+    assert _s2a.doc_stem(name) == stem
+
+
+def _row(path, sha, mtime="2016-02-01"):
+    return {"path_norm": path, "filename": path.rsplit("/", 1)[-1], "content_sha256": sha,
+            "size_bytes": 10, "file_uid": path, "extension": path.rsplit(".", 1)[-1], "mtime": mtime,
+            "depth": path.count("/")}
+
+
+def test_keeper_is_the_copy_filed_with_its_versions():
+    rows = [
+        _row("Committee/2015/Policy_X_FINAL.pdf", "A", mtime="2016-01-01"),   # older, but filed with minutes
+        _row("Committee/2015/Minutes_2015.docx", "B"),
+        _row("Policies/X/Policy_X_FINAL.pdf", "A", mtime="2016-03-01"),
+        _row("Policies/X/drafts/Policy_X_draft3.docx", "C"),
+        _row("Policies/X/Policy_X_REVISED_2021.docx", "D"),
+    ]
+    _s2a.collapse_exact(rows)
+    by = {r["path_norm"]: r for r in rows}
+    assert "duplicate_of" not in by["Policies/X/Policy_X_FINAL.pdf"]
+    assert by["Committee/2015/Policy_X_FINAL.pdf"]["duplicate_of"] == "Policies/X/Policy_X_FINAL.pdf"
+    assert all("_version_family" not in r for r in rows)
+
+
+def test_keeper_without_families_still_oldest():
+    rows = [_row("a/Report.pdf", "A", mtime="2019"), _row("b/Report.pdf", "A", mtime="2018")]
+    _s2a.collapse_exact(rows)
+    assert rows[0]["duplicate_of"] == "b/Report.pdf"
