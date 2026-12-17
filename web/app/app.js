@@ -517,7 +517,7 @@ async function openFile(i) {
       <div class="btns"><a class="btn small" href="${base}/content" target="_blank" rel="noopener">Open original</a>
         ${t.redacted_copy ? `<a class="btn small" href="${base}/redacted?level=reading_room" target="_blank" rel="noopener">Open redacted copy</a>` : ""}</div>
       <div class="assess"><div class="k">Machine-generated assessment · ${esc(s.semantic_version || "")}${s.model ? " · model" : " · plain code"}</div>
-        <h3 style="margin-top:8px">Description</h3><p>${esc((s.model && s.model.description) || t.summary || "No description.")}</p>
+        <h3 style="margin-top:8px">Description</h3><p>${esc((s.model && ((s.model.output || {}).description || s.model.description)) || t.summary || "No description.")}</p>
         <h3>Relevance to collecting priorities</h3>${chipBand(t.band, {bucket: t.bucket, understood: s.understood,
           unable: t.bucket === "unread" || (["none", "metadata_only"].includes(s.understood) && !((s.model || {}).output || {}).description)})}
         <p>${esc(t.relevance_why || "")}</p>
