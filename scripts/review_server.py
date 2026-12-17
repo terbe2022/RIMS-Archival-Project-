@@ -49,6 +49,10 @@ REPO = Path(__file__).resolve().parents[1]
 WEB = REPO / "web"
 LABELS = REPO / "validation" / "synthetic-accessions" / "labels"
 
+import sys as _sys
+_sys.path.insert(0, str(REPO / "src"))
+from workbench.jobs import JobError, JobManager  # noqa: E402
+
 _spec = importlib.util.spec_from_file_location("eval_triage", REPO / "scripts" / "eval_triage.py")
 eval_triage = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(eval_triage)
@@ -179,7 +183,8 @@ def validate(d, known: dict) -> str | None:
     return None
 
 
-def make_handler(cache: RunCache, labels_dir: Path = LABELS):
+def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager | None" = None,
+                 public_demo: bool = False):
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
             super().__init__(*a, directory=str(WEB), **kw)
@@ -211,6 +216,8 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS):
                     return self._json(200, json.loads((WEB / "review" / "features.json").read_text(encoding="utf-8")))
                 if parts == ["api", "runs"]:
                     return self._json(200, cache.list())
+                if len(parts) >= 2 and parts[1] == "app":
+                    return self._app_get(parts[2:], q)
                 if len(parts) >= 4 and parts[1] == "runs":
                     return self._run_get(parts[2], parts[3:], q)
             except KeyError as e:
@@ -218,7 +225,15 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS):
             return self._err(404, "no such endpoint")
 
         def do_POST(self):
-            parts = [unquote(p) for p in urlparse(self.path).path.strip("/").split("/") if p]
+            u = urlparse(self.path)
+            parts = [unquote(p) for p in u.path.strip("/").split("/") if p]
+            if len(parts) >= 3 and parts[:2] == ["api", "app"]:
+                try:
+                    return self._app_post(parts[2:], {k: v[-1] for k, v in parse_qs(u.query).items()})
+                except KeyError as e:
+                    return self._err(404, f"not found: {e}")
+                except JobError as e:
+                    return self._err(400, str(e))
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "decisions":
                 try:
                     data = cache.get(parts[2])
@@ -258,10 +273,99 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS):
                 return self._json(201, entry)
             return self._err(404, "no such endpoint")
 
+        # --------------------------------------------------------------- app
+        def _app_get(self, rest: list[str], q: dict):
+            if rest == ["config"]:
+                return self._json(200, {"live": jobs is not None, "public_demo": public_demo,
+                                        "max_upload_mb": jobs.max_upload // (1024 * 1024) if jobs else 0,
+                                        "allow_remote": bool(jobs and jobs.allow_remote),
+                                        "local_folders": bool(jobs and jobs.local_folders)})
+            if jobs is None:
+                raise KeyError("live runs are off on this server (start it with --live)")
+            if rest == ["sources"]:
+                return self._json(200, jobs.sources())
+            if len(rest) == 3 and rest[0] == "sources" and rest[2] == "intake":
+                try:
+                    return self._json(200, jobs.source_intake(rest[1]))
+                except JobError as e:
+                    return self._err(404, str(e))
+            if rest == ["profiles"]:
+                return self._json(200, jobs.profiles())
+            if rest == ["jobs"]:
+                return self._json(200, jobs.list())
+            if len(rest) >= 2 and rest[0] == "jobs":
+                if len(rest) == 2:
+                    return self._json(200, jobs.get(rest[1]))
+                if rest[2:] == ["progress"]:
+                    return self._json(200, jobs.progress(rest[1]))
+                if rest[2:] == ["exports"]:
+                    return self._json(200, jobs.exports(rest[1]))
+            raise KeyError("/".join(rest))
+
+        def _body(self, limit: int) -> bytes:
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                raise JobError("bad Content-Length")
+            if n <= 0 or n > limit:
+                raise JobError("body missing or too large")
+            return self.rfile.read(n)
+
+        def _app_post(self, rest: list[str], q: dict):
+            if jobs is None:
+                raise KeyError("live runs are off on this server (start it with --live)")
+            if rest == ["jobs"]:
+                try:
+                    body = json.loads(self._body(200_000))
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    raise JobError("body is not JSON")
+                return self._json(201, jobs.create(body))
+            if len(rest) == 3 and rest[0] == "jobs" and rest[2] == "files":
+                return self._json(200, jobs.add_file(rest[1], q.get("path", ""), self._body(jobs.max_upload)))
+            if len(rest) == 3 and rest[0] == "jobs" and rest[2] == "start":
+                return self._json(200, jobs.start(rest[1]))
+            raise KeyError("/".join(rest))
+
+        def _bundle(self, run: str, data, log, q):
+            """Everything a run produced plus the current human decisions, as one zip."""
+            import zipfile
+            buf = io.BytesIO()
+            names = []
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+                for name in ("triage.csv", "ranked.csv", "folders.csv", "pii_locations.csv", "run.json", "REPORT.md",
+                             "semantic_layer.jsonl", "intake.json", "brief.json", "decisions.jsonl", "job.json"):
+                    f = data["root"] / name
+                    if f.exists():
+                        z.write(f, name)
+                        names.append(name)
+                red = data["root"] / "redacted"
+                if red.is_dir():
+                    for f in sorted(red.rglob("*")):
+                        if f.is_file():
+                            z.write(f, f.relative_to(data["root"]).as_posix())
+                z.writestr("decisions_export.csv", self._export_csv(data, log))
+                names.append("decisions_export.csv")
+            if jobs is not None and run.startswith(jobs.live_subdir + "/"):
+                try:
+                    jobs.record_export(run.split("/", 1)[1], q.get("by", ""), names)
+                except OSError:
+                    pass
+            body = buf.getvalue()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="{Path(run).name}_results.zip"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         # -------------------------------------------------------------- runs
         def _run_get(self, run: str, rest: list[str], q: dict):
             data = cache.get(run)
             log = data["root"] / "decisions.jsonl"
+            if rest == ["dashboard"]:
+                return self._json(200, dashboard(data, current(read_decisions(log))))
+            if rest == ["bundle.zip"]:
+                return self._bundle(run, data, log, q)
             if rest == ["summary"]:
                 s = dict(data["meta"])
                 dec = current(read_decisions(log))
@@ -313,6 +417,12 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS):
                 needle = q["q"].lower()
                 rows = [r for r in rows if needle in (r["path"] + " " + r.get("title", "") + " "
                                                       + r.get("summary", "")).lower()]
+            if q.get("band"):
+                want = set(q["band"].split(","))
+                rows = [r for r in rows if (r.get("band") or "none") in want]
+            if q.get("view") in VIEWS:
+                keep = VIEWS[q["view"]]
+                rows = [r for r in rows if keep(r, data["sem"].get(r["file_uid"]) or {})]
             if q.get("decided") in ("yes", "no"):
                 rows = [r for r in rows if (r["file_uid"] in dec) == (q["decided"] == "yes")]
             sort = q.get("sort", "priority")
@@ -332,7 +442,7 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS):
                                               "score", "flags", "why", "pulled_in_by")}
                 sem = data["sem"].get(r["file_uid"]) or {}
                 item.update({"extension": sem.get("extension"), "understood": sem.get("understood"),
-                             "needs": sem.get("needs")})
+                             "needs": sem.get("needs"), "unable": _unable(r, sem)})
                 d = dec.get(r["file_uid"])
                 item["decision"] = d["decision"] if d else None
                 page.append(item)
@@ -379,6 +489,15 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS):
             return self._json(200, {"level": level, "text": p.read_text(encoding="utf-8")})
 
         def _export(self, data, log):
+            body = self._export_csv(data, log).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="decisions_export.csv"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _export_csv(self, data, log) -> str:
             dec = current(read_decisions(log))
             buf = io.StringIO()
             cols = ["path", "bucket", "access", "band", "score", "decision", "relevance", "sensitivity",
@@ -393,15 +512,83 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS):
                             "agrees_with_pipeline": d.get("agrees_with_pipeline", ""),
                             "reviewer": d.get("reviewer", ""), "note": d.get("note", ""), "at": d.get("at", ""),
                             "file_uid": r["file_uid"]})
-            body = buf.getvalue().encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/csv; charset=utf-8")
-            self.send_header("Content-Disposition", 'attachment; filename="decisions_export.csv"')
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            return buf.getvalue()
 
     return Handler
+
+
+NEED_PERSON = {"review", "restricted", "unread"}
+
+
+def _unable(r, s):
+    # A file the model has described (images, scans) is assessed even if the
+    # plain-code pass could only read its metadata.
+    described = bool(((s.get("model") or {}).get("output") or {}).get("description"))
+    return r["bucket"] == "unread" or (s.get("understood") in ("none", "metadata_only") and not described)
+
+
+def _strong(s):
+    return [c for c in s.get("sensitivity") or [] if isinstance(c, dict) and c.get("strength") == "strong"]
+
+
+def _sensitive(r, s):
+    """Possible sensitivity = not open, a strong cue, or personal identifiers. Weak cues
+    (a single word like 'appointment') are shown separately so the count stays meaningful."""
+    return r["access"] != "open" or bool(_strong(s)) or bool((s.get("pii") or {}).get("contains_pii"))
+
+
+def _attention(r, s):
+    return r["bucket"] in NEED_PERSON or "route_human" in (r.get("flags") or [])
+
+
+# Named file-list views the Content review cards link to (?view=...). Same rules as dashboard().
+VIEWS = {"sensitive": _sensitive, "unable": _unable, "attention": _attention,
+         "relevant": lambda r, s: (r.get("band") == "high") and not _unable(r, s)}
+
+
+def dashboard(data: dict, decisions: dict) -> dict:
+    """The counts behind the Content review screen. A file can count in several cards."""
+    from collections import Counter
+    rows, sem = data["rows"], data["sem"]
+
+    def understood(r):
+        return (sem.get(r["file_uid"]) or {}).get("understood") or "unknown"
+
+    def unable(r):
+        return _unable(r, sem.get(r["file_uid"]) or {})
+
+    def sensitive(r):
+        return _sensitive(r, sem.get(r["file_uid"]) or {})
+
+    def attention(r):
+        return _attention(r, sem.get(r["file_uid"]) or {})
+
+    rel = Counter("unable" if unable(r) else (r.get("band") or "none") for r in rows)
+    sens, weak = Counter(), Counter()
+    for r in rows:
+        for c in (sem.get(r["file_uid"]) or {}).get("sensitivity") or []:
+            if isinstance(c, dict):
+                (sens if c.get("strength") == "strong" else weak)[c.get("category")] += 1
+    cats = Counter(c for r in rows for c in (r.get("categories") or []))
+    decided = Counter(d.get("decision") for d in decisions.values())
+    agree = sum(1 for d in decisions.values() if d.get("agrees_with_pipeline"))
+    return {
+        "total": len(rows),
+        "cards": {"high_relevance": rel.get("high", 0), "possible_sensitivity": sum(map(sensitive, rows)),
+                  "unable_to_assess": sum(map(unable, rows)), "need_attention": sum(map(attention, rows))},
+        "relevance": {k: rel.get(k, 0) for k in ("high", "mid", "low", "none", "unable")},
+        "sensitivity_categories": dict(sens.most_common()),
+        "weak_sensitivity_cues": dict(weak.most_common()),
+        "access": dict(Counter(r["access"] for r in rows)),
+        "buckets": dict(Counter(r["bucket"] for r in rows)),
+        "evidence": dict(Counter(understood(r) for r in rows)),
+        "categories": dict(cats.most_common(15)),
+        "review": {"decided": len(decisions), "open": len(rows) - len(decisions), "by_decision": dict(decided),
+                   "agree_with_pipeline": agree, "disagree_with_pipeline": len(decisions) - agree},
+        "brief": (data["meta"].get("brief") or {}),
+        "models": data["meta"].get("models"), "model_calls": data["meta"].get("model_calls"),
+        "seconds": data["meta"].get("total_seconds"),
+    }
 
 
 def _agrees(decision: str, row: dict) -> bool:
@@ -446,12 +633,15 @@ def key_for(data: dict, run: str, labels_dir: Path) -> Path:
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 
-def serve(runs: Path, port: int, host: str = "127.0.0.1", labels: Path = LABELS) -> ThreadingHTTPServer:
+def serve(runs: Path, port: int, host: str = "127.0.0.1", labels: Path = LABELS,
+          jobs: "JobManager | None" = None, public_demo: bool = False) -> ThreadingHTTPServer:
     # Review data can include restricted files; the server is reached through an SSH
-    # tunnel only. An empty host would listen on every interface (review R4).
-    if host not in LOOPBACK:
-        raise ValueError(f"review server binds to loopback only, not {host!r}")
-    return ThreadingHTTPServer((host, port), make_handler(RunCache(runs), labels))
+    # tunnel or a sign-in proxy. An empty host would listen on every interface (review R4).
+    # Only a public demo (sample sources and visitors' own uploads, nothing else) may
+    # listen on a non-loopback address, e.g. inside a container behind a web front end.
+    if host not in LOOPBACK and not public_demo:
+        raise ValueError(f"review server binds to loopback only, not {host!r} (non-loopback needs --public-demo)")
+    return ThreadingHTTPServer((host, port), make_handler(RunCache(runs), labels, jobs, public_demo))
 
 
 def main() -> int:
@@ -459,9 +649,26 @@ def main() -> int:
     ap.add_argument("--runs", default="runs")
     ap.add_argument("--port", type=int, default=8901)
     ap.add_argument("--labels", default=str(LABELS), help="folder of <run>/ground_truth.jsonl answer keys")
+    ap.add_argument("--live", action="store_true", help="let the web app start pipeline runs (web/app/)")
+    ap.add_argument("--sources", default=None, help="data-source allowlist (default config/sources.json)")
+    ap.add_argument("--public-demo", action="store_true",
+                    help="show only demo sources; required to listen on a non-loopback host")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--allow-remote", action="store_true", help="allow remote model profiles (e.g. lumen) in the app")
+    ap.add_argument("--max-upload-mb", type=int, default=500)
+    ap.add_argument("--local-folders", action="store_true",
+                    help="desktop mode: allow runs on any folder of this computer (loopback host only)")
     args = ap.parse_args()
-    httpd = serve(Path(args.runs), args.port, labels=Path(args.labels))
-    print(f"review server on http://127.0.0.1:{args.port}/review/workbench.html  (runs: {args.runs})")
+    jm = None
+    if args.live:
+        jm = JobManager(Path(args.runs), Path(args.sources) if args.sources else None,
+                        public_demo=args.public_demo, allow_remote=args.allow_remote,
+                        max_upload_mb=args.max_upload_mb,
+                        local_folders=args.local_folders and args.host in LOOPBACK)
+    httpd = serve(Path(args.runs), args.port, host=args.host, labels=Path(args.labels), jobs=jm,
+                  public_demo=args.public_demo)
+    print(f"review server on http://{args.host}:{args.port}/app/  (runs: {args.runs}; live runs "
+          f"{'on' if jm else 'off'}{'; public demo' if args.public_demo else ''})")
     httpd.serve_forever()
     return 0
 

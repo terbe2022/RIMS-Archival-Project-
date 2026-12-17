@@ -221,5 +221,27 @@
       }
     },
     "_note": "Image-model comparison profile (2026-12-15): vision only, University Archives key."
+  },
+  "lumen_qwen4": {
+    "kind": "openai",
+    "remote": true,
+    "base_url": "https://lumen.computes.illinois.edu/v1",
+    "key_file": "~/.secrets/lumen_archives_project.key",
+    "key_env": "LUMEN_API_KEY",
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
+    "structured_output": "response_format",
+    "roles": {
+      "vision": {
+        "model": "qwen4-35b-a3b",
+        "num_predict": 4096
+      },
+      "text": {
+        "model": "gemma-4-31b-it",
+        "num_predict": 900
+      }
+    },
+    "_note": "Recommended for image collections (ACC-PD-004 study, PR #107: Qwen 4 preferred by the archivist on 59 of 70 images; 4,096 output tokens avoids truncated answers). Reads the key from key_file, else the LUMEN_API_KEY environment variable."
   }
 }

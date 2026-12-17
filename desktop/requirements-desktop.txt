@@ -1,0 +1,16 @@
+# Everything the desktop app needs. No GPU, no model downloads: models run on Lumen.
+pandas>=2.0
+pyarrow>=14.0
+numpy>=1.24
+pypdf>=4.0
+pdfplumber
+python-docx
+python-pptx
+openpyxl
+beautifulsoup4
+lxml
+striprtf
+charset-normalizer
+requests
+Pillow
+imagehash

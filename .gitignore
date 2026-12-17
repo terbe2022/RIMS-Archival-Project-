@@ -46,3 +46,13 @@ prototype-data.json.gz
 # Evaluation outputs and local deployment material
 local-runs/
 _code_backups/
+
+# Web app run output (uploads, live runs)
+runs/
+
+# desktop app
+desktop/lumen.key
+.venv-desktop/
+
+site/
+runs/demo/
