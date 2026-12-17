@@ -6,7 +6,7 @@ discover() lists the model ids. probe() sends three tiny requests per model:
   chat    "reply OK"                           -> can it hold a chat at all?
   json    reply with {"ok": true} as JSON      -> does structured output work?
   vision  an 8x8 red image, "what colour?"     -> can it read images?
-Each probe costs a few tokens. The result is cached in the leaderboard folder with the
+Each probe allows 512 output tokens, because some models spend tokens before they answer. The result is cached in the leaderboard folder with the
 date, and re-probed with --refresh.
 
 Keys are read from a key file or an environment variable, kept in memory only, and
@@ -86,20 +86,20 @@ def _red_png(n: int = 8) -> str:
 def probe(p: Provider, model: str) -> dict:
     caps = {"model": model, "chat": False, "json": False, "vision": False, "errors": {}}
     try:
-        txt, s = p.chat(model, "Reply with the single word OK.", max_tokens=16)
+        txt, s = p.chat(model, "Reply with the single word OK.", max_tokens=512)
         caps["chat"], caps["chat_seconds"] = "ok" in txt.lower(), round(s, 2)
     except Exception as e:
         caps["errors"]["chat"] = _err(e)
         return caps
     try:
-        txt, _ = p.chat(model, 'Return exactly this JSON object: {"ok": true}', max_tokens=32, json_mode=True)
+        txt, _ = p.chat(model, 'Return exactly this JSON object: {"ok": true}', max_tokens=512, json_mode=True)
         caps["json"] = json.loads(txt[txt.find("{"):txt.rfind("}") + 1]).get("ok") is True
     except Exception as e:
         caps["errors"]["json"] = _err(e)
     try:
         img = [{"type": "text", "text": "What single colour fills this image? Answer with one word."},
                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{_red_png()}"}}]
-        txt, _ = p.chat(model, img, max_tokens=16)
+        txt, _ = p.chat(model, img, max_tokens=512)
         caps["vision"] = "red" in txt.lower()
     except Exception as e:
         caps["errors"]["vision"] = _err(e)
