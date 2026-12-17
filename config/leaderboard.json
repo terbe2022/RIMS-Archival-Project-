@@ -1,0 +1,88 @@
+{
+  "_README": [
+    "Model leaderboard for the archive pipeline. docs/MODEL_LEADERBOARD.md explains it.",
+    "providers: OpenAI-compatible endpoints whose models are discovered automatically.",
+    "tasks: one per pipeline role. gates are hard requirements: a model that fails one cannot win.",
+    "promote: where the winners are written when you run `python -m leaderboard promote --apply`."
+  ],
+  "providers": {
+    "lumen_archives": {
+      "base_url": "https://lumen.computes.illinois.edu/v1",
+      "key_file": "~/.secrets/lumen_archives_project.key",
+      "key_env": "LUMEN_API_KEY",
+      "exclude": ["embedding", "speech", "whisper", "rerank"],
+      "template_kwargs": {"enable_thinking": false}
+    }
+  },
+  "tasks": {
+    "archive_vision": {
+      "adapter": "leaderboard.tasks.archive_triage:ArchiveTriage",
+      "provider": "lumen_archives",
+      "params": {
+        "role": "vision",
+        "base_profile": "lumen_qwen4",
+        "model_budget": 1.0,
+        "accessions": [
+          {"id": "ACC-PD-2026-004", "intake": "validation/synthetic-accessions/intake/ACC-PD-2026-004.json",
+           "root": "validation/synthetic-accessions/corpus/PD_Image_Sensitivity_Set",
+           "labels": "validation/synthetic-accessions/labels/ACC-PD-2026-004/ground_truth.jsonl"}
+        ]
+      },
+      "candidates": {"vision": "discover:vision"},
+      "ranking": {
+        "gates": [
+          {"metric": "lost_high_relevance", "op": "==", "value": 0},
+          {"metric": "wrongly_excluded", "op": "==", "value": 0},
+          {"metric": "unread_after_run", "op": "==", "value": 0},
+          {"metric": "sensitive_to_a_person", "op": ">=", "value": 0.95},
+          {"metric": "call_failure_rate", "op": "<=", "value": 0.05}
+        ],
+        "primary": "restrict_f1",
+        "tiebreak": [["lookalike_false_positive_rate", false], ["mean_call_seconds", false]],
+        "columns": ["restrict_f1", "restrict_recall", "restrict_precision", "sensitive_to_a_person",
+                    "lookalike_false_positive_rate", "lost_high_relevance", "unread_after_run",
+                    "call_failure_rate", "mean_call_seconds", "model_calls"]
+      }
+    },
+    "archive_text": {
+      "adapter": "leaderboard.tasks.archive_triage:ArchiveTriage",
+      "provider": "lumen_archives",
+      "params": {
+        "role": "text",
+        "base_profile": "lumen_qwen4",
+        "model_budget": 1.0,
+        "accessions": [
+          {"id": "ACC-SYN-2026-001", "intake": "validation/synthetic-accessions/intake/ACC-SYN-2026-001.json",
+           "root": "validation/synthetic-accessions/corpus/Achterberg_Desktop",
+           "labels": "validation/synthetic-accessions/labels/ACC-SYN-2026-001/ground_truth.jsonl"},
+          {"id": "ACC-SYN-2026-002", "intake": "validation/synthetic-accessions/intake/ACC-SYN-2026-002.json",
+           "root": "validation/synthetic-accessions/corpus/ADAP_Office_Share",
+           "labels": "validation/synthetic-accessions/labels/ACC-SYN-2026-002/ground_truth.jsonl"},
+          {"id": "ACC-SYN-2026-003", "intake": "validation/synthetic-accessions/intake/ACC-SYN-2026-003.json",
+           "root": "validation/synthetic-accessions/corpus/HMWC_Curatorial_Share",
+           "labels": "validation/synthetic-accessions/labels/ACC-SYN-2026-003/ground_truth.jsonl"}
+        ]
+      },
+      "candidates": {"text": "discover:json"},
+      "ranking": {
+        "gates": [
+          {"metric": "lost_high_relevance", "op": "==", "value": 0},
+          {"metric": "wrongly_excluded", "op": "==", "value": 0},
+          {"metric": "unread_after_run", "op": "==", "value": 0},
+          {"metric": "call_failure_rate", "op": "<=", "value": 0.05}
+        ],
+        "primary": "restrict_f1",
+        "tiebreak": [["sensitive_to_a_person", true], ["route_human_recall", true], ["mean_call_seconds", false]],
+        "columns": ["restrict_f1", "restrict_recall", "restrict_precision", "sensitive_to_a_person",
+                    "route_human_recall", "lost_high_relevance", "unread_after_run",
+                    "call_failure_rate", "mean_call_seconds", "model_calls"]
+      }
+    }
+  },
+  "promote": {
+    "file": "config/model_profiles.json",
+    "profile": "lumen_best",
+    "base": "lumen_qwen4",
+    "roles": {"vision": "archive_vision", "text": "archive_text"}
+  }
+}

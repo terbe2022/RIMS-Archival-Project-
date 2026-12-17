@@ -35,7 +35,10 @@ class RemoteNotAllowed(RuntimeError):
 
 
 def load_profiles(path: str | Path | None = None) -> dict:
-    data = json.loads(Path(path or PROFILES).read_text(encoding="utf-8"))
+    """AW_MODEL_PROFILES points at another profiles file (the model leaderboard uses it
+    to try a candidate model without touching config/model_profiles.json)."""
+    path = path or os.environ.get("AW_MODEL_PROFILES") or PROFILES
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
     return {k: v for k, v in data.items() if not k.startswith("_")}
 
 
