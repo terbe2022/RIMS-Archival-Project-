@@ -62,3 +62,35 @@ Rules that follow from the data agreements:
 * Vision model for images on the server (test set 004 stays "unable to assess" with text-only profiles).
 * Automatic clean-up of public-demo uploads.
 * Box API connector (today: a Box Drive sync folder as a connected source).
+
+## Three ways to use it
+
+| Version | Where | Data | What it can do |
+|---|---|---|---|
+| **Web demo** | GitHub Pages (`gh-pages` branch) | synthetic and public-domain test collections only | click through real finished runs: dashboard, file list, image previews, model descriptions, review, export. Nothing runs; decisions stay in the visitor's browser |
+| **Desktop app** | the person's own computer (`desktop/`) | any folder on that computer | everything: intake, run, review, export. Optional Lumen models with the person's own key |
+| **Server** | the L4 server, internal | connected sources in `config/sources.json` | everything, for the team; reach it with an SSH tunnel |
+
+### Rebuild the web demo
+
+```bash
+python scripts/build_static_demo.py --out site \
+  --run "synthetic-desktop-001=runs/demo/acc001" --run "synthetic-office-002=runs/demo/acc002" \
+  --run "synthetic-curatorial-003=runs/demo/acc003" --run "public-domain-images-004=runs/demo/pd004_qwen4_full"
+```
+
+The builder refuses any run whose files are not under `validation/synthetic-accessions/`, because the
+original files are copied into the site for preview. Publish `site/` to the `gh-pages` branch.
+
+### Desktop app
+
+See `desktop/README.md`. Start it with `desktop/Start Archives Workbench.bat` (Windows) or
+`desktop/start_archives_workbench.sh`. It listens on 127.0.0.1 only and adds **A folder on this computer**
+to the intake form (`--local-folders`, refused on any other host and in the public demo).
+
+### Model settings for image collections
+
+`lumen_qwen4` (Qwen 4 vision, 4,096 output tokens) with **Files the model reads: every file that needs a model**.
+On ACC-PD-2026-004 (70 images, server, 16 Dec 2026), all 70 were described in 168 s. 46 of 46 sensitive images
+went to a person (restricted, review or warning), 2 of 24 look-alikes were flagged and no high-relevance file was
+lost. Restrict-versus-warn calls are weaker (restrict recall 64%, precision 43%).

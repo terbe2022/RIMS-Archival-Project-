@@ -9,6 +9,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const enc = encodeURIComponent;
+const apiRoot = () => window.AW_API_ROOT || "/api";   // static demo serves files from ./static-api
 const runPath = run => enc(run);   // the server splits on "/" before decoding, so a run name travels as one segment
 const S = {config: null, sources: [], profiles: [], runs: [], jobs: [], poll: null, list: null};
 
@@ -56,11 +57,18 @@ async function boot() {
   if (S.config.live) {
     [S.sources, S.profiles] = await Promise.all([api("/api/app/sources"), api("/api/app/profiles")]);
   }
-  $("#mode").innerHTML = S.config.public_demo
+  $("#mode").innerHTML = S.config.static
+    ? `<b>Demo</b>Real pipeline output on test collections`
+    : S.config.public_demo
     ? `<b>Public demo</b>Sample collections and your own uploads`
     : S.config.live ? `<b>Internal</b>Live runs on this server` : `<b>Review only</b>Runs are started on the server`;
   const ban = $("#banner");
-  if (S.config.public_demo) {
+  if (S.config.static) {
+    ban.hidden = false;
+    ban.textContent = "Demo with synthetic and public-domain test collections only. These are real pipeline runs, but nothing new " +
+      "is run here and nothing is uploaded. Review decisions you make are kept only in this browser. " +
+      "To run it on your own files, download the desktop version (see the project README).";
+  } else if (S.config.public_demo) {
     ban.hidden = false;
     ban.textContent = "Public demo. Use the sample collections or upload files you are free to share. Do not upload private, " +
       "restricted or personal material. Uploads and runs here can be seen by other visitors and are cleared regularly.";
@@ -163,7 +171,11 @@ async function viewNew(main, [draftId]) {
       <div class="card"><div class="section-title">06 · Files to assess</div>
         ${live ? `<div class="opts" id="srckind">
           <label><input type="radio" name="kind" value="upload" checked> Upload files, a folder or a .zip</label>
+          ${S.config.local_folders ? `<label><input type="radio" name="kind" value="folder"> A folder on this computer</label>` : ""}
           ${S.sources.length ? `<label><input type="radio" name="kind" value="source"> Use a connected folder</label>` : ""}</div>
+        <div id="k_folder" hidden><label class="f" for="folderpath">Folder path</label>
+          <input type="text" id="folderpath" placeholder="e.g. C:\\Users\\you\\Documents\\Accession 2026-14">
+          <div class="hint">Files are read where they are. Nothing is copied or uploaded; only files that need a model's judgment are sent to the model service you choose below.</div></div>
         <div id="k_upload"><div class="dropzone" id="drop">Drag files or a folder here, or
           <label class="btn small"><input type="file" id="pick_files" multiple hidden> Select files</label>
           <label class="btn small"><input type="file" id="pick_dir" webkitdirectory multiple hidden> Select folder</label>
@@ -175,7 +187,10 @@ async function viewNew(main, [draftId]) {
         </div>
         <label class="f" for="profile">Model setting</label>
         <div class="hint">"offline" uses plain code only and calls no model. Other settings send only the files that need judgment.</div>
-        <select id="profile">${profOpts}</select>`
+        <select id="profile">${profOpts}</select>
+        <label class="f" for="scope">Files the model reads</label>
+        <select id="scope"><option value="uncertain" ${d.model_scope !== "all" ? "selected" : ""}>Only files plain code is unsure about (about 15%, fastest)</option>
+          <option value="all" ${d.model_scope === "all" ? "selected" : ""}>Every file that needs a model: images, scans, unclear text (best for image collections)</option></select>`
         : `<p class="muted">Live runs are off on this server. Save the intake as a draft; an administrator can run it.</p>`}
       </div>
       <div class="btns"><button class="btn" id="save">Save draft</button>
@@ -208,7 +223,8 @@ async function viewNew(main, [draftId]) {
     drop.ondrop = async e => { e.preventDefault(); drop.classList.remove("over"); add(await droppedFiles(e.dataTransfer)); };
     const kind = () => (document.querySelector("input[name=kind]:checked") || {}).value;
     document.querySelectorAll("input[name=kind]").forEach(r => r.onchange = () => {
-      $("#k_upload").hidden = kind() !== "upload"; $("#k_source").hidden = kind() !== "source"; });
+      $("#k_upload").hidden = kind() !== "upload"; $("#k_source").hidden = kind() !== "source";
+      if ($("#k_folder")) $("#k_folder").hidden = kind() !== "folder"; });
     const desc = () => { const s = S.sources.find(x => x.name === $("#src").value); $("#srcdesc").textContent = s ? s.description : ""; };
     if ($("#src")) { $("#src").onchange = desc; desc(); }
     if ($("#fill")) $("#fill").onclick = async () => {
@@ -219,7 +235,7 @@ async function viewNew(main, [draftId]) {
       if (r) { r.checked = true; r.onchange(); $("#src").value = name; desc(); }
     };
   }
-  const collect = () => ({...d, intake: readForm(), purpose: $("#purpose").value, model_profile: $("#profile") ? $("#profile").value : d.model_profile,
+  const collect = () => ({...d, intake: readForm(), purpose: $("#purpose").value, model_profile: $("#profile") ? $("#profile").value : d.model_profile, model_scope: $("#scope") ? $("#scope").value : d.model_scope,
     saved_at: new Date().toISOString()});
   $("#save").onclick = () => {
     const all = JSON.parse(localStorage.getItem("aw.drafts") || "{}");
@@ -234,15 +250,18 @@ async function viewNew(main, [draftId]) {
     if (!form.intake.title) missing.push("Accession title");
     const kind = document.querySelector("input[name=kind]:checked").value;
     if (kind === "upload" && !picked.length) missing.push("files to assess");
+    if (kind === "folder" && !$("#folderpath").value.trim()) missing.push("the folder path");
     if (kind === "upload" && picked.reduce((a, f) => a + f.file.size, 0) > S.config.max_upload_mb * 1048576)
       missing.push(`files under the ${S.config.max_upload_mb} MB limit (or a connected folder)`);
     if (missing.length) { err.innerHTML = `<div class="err">Please add: ${esc(missing.join(", "))}.</div>`; return; }
     $("#submit").disabled = true;
     try {
       $("#status").textContent = "Creating the intake…";
-      const source = kind === "upload" ? {kind: "upload"} : {kind: "source", name: $("#src").value, subpath: $("#subpath").value};
+      const source = kind === "upload" ? {kind: "upload"}
+        : kind === "folder" ? {kind: "folder", path: $("#folderpath").value.trim()}
+        : {kind: "source", name: $("#src").value, subpath: $("#subpath").value};
       const job = await api("/api/app/jobs", {method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({intake: form.intake, purpose: form.purpose, model_profile: form.model_profile, source, submitted_by: reviewer()})});
+        body: JSON.stringify({intake: form.intake, purpose: form.purpose, model_profile: form.model_profile, model_scope: form.model_scope, source, submitted_by: reviewer()})});
       if (kind === "upload") await uploadAll(job.id, picked);
       $("#status").textContent = "Starting the run…";
       await api(`/api/app/jobs/${enc(job.id)}/start`, {method: "POST", headers: {"Content-Length": "0"}});
@@ -467,7 +486,7 @@ async function viewFiles(main, [run, query = ""]) {
   if ($("#next")) $("#next").onclick = () => pg(page + 1);
   main.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openFile(Number(b.dataset.open)));
 }
-const chipBand = (b, it) => (it && (it.bucket === "unread" || ["none", "metadata_only"].includes(it.understood)))
+const chipBand = (b, it) => (it && ("unable" in it ? it.unable : (it.bucket === "unread" || ["none", "metadata_only"].includes(it.understood))))
   ? `<span class="chip unk">Relevance · unable to assess</span>` : `<span class="chip">Relevance · ${esc({high: "High", mid: "Moderate", low: "Low", none: "Not relevant"}[b] || b || "?")}</span>`;
 const chipBucket = b => `<span class="chip ${{restricted: "bad", review: "warn", unread: "unk"}[b] || ""}">Suggested · ${esc(BUCKET_LABEL[b] || b)}</span>`;
 const labelDecision = k => (DECISIONS.find(d => d[0] === k) || [k, k])[1];
@@ -479,8 +498,8 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(
 
 async function openFile(i) {
   const {run, items} = S.list, it = items[i];
-  const base = `/api/runs/${runPath(run)}/files/${enc(it.file_uid)}`;
-  const f = await api(base);
+  const base = `${apiRoot()}/runs/${runPath(run)}/files/${enc(it.file_uid)}`;
+  const f = await api(`/api/runs/${runPath(run)}/files/${enc(it.file_uid)}`);
   const t = f.triage, s = f.semantic || {}, last = f.history[f.history.length - 1];
   const img = /^(jpe?g|png|gif|webp|bmp)$/i.test(s.extension || "");
   const sens = (s.sensitivity || []).map(c => typeof c === "object"
@@ -499,7 +518,8 @@ async function openFile(i) {
         ${t.redacted_copy ? `<a class="btn small" href="${base}/redacted?level=reading_room" target="_blank" rel="noopener">Open redacted copy</a>` : ""}</div>
       <div class="assess"><div class="k">Machine-generated assessment · ${esc(s.semantic_version || "")}${s.model ? " · model" : " · plain code"}</div>
         <h3 style="margin-top:8px">Description</h3><p>${esc((s.model && s.model.description) || t.summary || "No description.")}</p>
-        <h3>Relevance to collecting priorities</h3>${chipBand(t.band, {bucket: t.bucket, understood: s.understood})}
+        <h3>Relevance to collecting priorities</h3>${chipBand(t.band, {bucket: t.bucket, understood: s.understood,
+          unable: t.bucket === "unread" || (["none", "metadata_only"].includes(s.understood) && !((s.model || {}).output || {}).description)})}
         <p>${esc(t.relevance_why || "")}</p>
         <h3>Suggested outcome</h3>${chipBucket(t.bucket)}<p class="muted">${esc(t.why || "")}</p>
         <div class="muted"><b>Evidence coverage:</b> ${esc(s.understood || "unknown")}${s.needs ? ` · needs ${esc(s.needs)}` : ""}. This is coverage, not a confidence score.</div>
@@ -548,7 +568,7 @@ async function viewExport(main, args) {
   const d = await api(`/api/runs/${runPath(run)}/dashboard`);
   const jobId = run.startsWith("live/") ? run.split("/")[1] : null;
   const exportsList = jobId && S.config.live ? await api(`/api/app/jobs/${enc(jobId)}/exports`).catch(() => []) : [];
-  const base = `/api/runs/${runPath(run)}`;
+  const base = `${apiRoot()}/runs/${runPath(run)}`;
   main.innerHTML = `<div class="steps"><div>Intake</div><div>Processing</div><div>Content review</div><div class="on">Export review results</div></div>
     <h2>Export review results</h2>${runSelect(run)}
     <div class="grid2"><div class="card"><h3>${esc(d.brief.title || d.brief.id || run)}</h3>

@@ -278,7 +278,8 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
             if rest == ["config"]:
                 return self._json(200, {"live": jobs is not None, "public_demo": public_demo,
                                         "max_upload_mb": jobs.max_upload // (1024 * 1024) if jobs else 0,
-                                        "allow_remote": bool(jobs and jobs.allow_remote)})
+                                        "allow_remote": bool(jobs and jobs.allow_remote),
+                                        "local_folders": bool(jobs and jobs.local_folders)})
             if jobs is None:
                 raise KeyError("live runs are off on this server (start it with --live)")
             if rest == ["sources"]:
@@ -441,7 +442,7 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                                               "score", "flags", "why", "pulled_in_by")}
                 sem = data["sem"].get(r["file_uid"]) or {}
                 item.update({"extension": sem.get("extension"), "understood": sem.get("understood"),
-                             "needs": sem.get("needs")})
+                             "needs": sem.get("needs"), "unable": _unable(r, sem)})
                 d = dec.get(r["file_uid"])
                 item["decision"] = d["decision"] if d else None
                 page.append(item)
@@ -520,7 +521,10 @@ NEED_PERSON = {"review", "restricted", "unread"}
 
 
 def _unable(r, s):
-    return r["bucket"] == "unread" or (s.get("understood") in ("none", "metadata_only"))
+    # A file the model has described (images, scans) is assessed even if the
+    # plain-code pass could only read its metadata.
+    described = bool(((s.get("model") or {}).get("output") or {}).get("description"))
+    return r["bucket"] == "unread" or (s.get("understood") in ("none", "metadata_only") and not described)
 
 
 def _strong(s):
@@ -652,12 +656,15 @@ def main() -> int:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--allow-remote", action="store_true", help="allow remote model profiles (e.g. lumen) in the app")
     ap.add_argument("--max-upload-mb", type=int, default=500)
+    ap.add_argument("--local-folders", action="store_true",
+                    help="desktop mode: allow runs on any folder of this computer (loopback host only)")
     args = ap.parse_args()
     jm = None
     if args.live:
         jm = JobManager(Path(args.runs), Path(args.sources) if args.sources else None,
                         public_demo=args.public_demo, allow_remote=args.allow_remote,
-                        max_upload_mb=args.max_upload_mb)
+                        max_upload_mb=args.max_upload_mb,
+                        local_folders=args.local_folders and args.host in LOOPBACK)
     httpd = serve(Path(args.runs), args.port, host=args.host, labels=Path(args.labels), jobs=jm,
                   public_demo=args.public_demo)
     print(f"review server on http://{args.host}:{args.port}/app/  (runs: {args.runs}; live runs "

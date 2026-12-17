@@ -184,3 +184,43 @@ def test_safe_rel_and_brief():
     b = intake_to_brief({**INTAKE, "start_year": "1990", "end_year": "2000", "creator": "Office"}, "j1",
                         "archival_accession", "offline")
     assert b["id"] == "TEST-2026-001" and "1990-2000" in b["about"] and b["protect"]
+
+
+def test_local_folder_mode(tmp_path):
+    """Desktop mode runs on a folder path; every other mode refuses folder paths."""
+    corpus = _corpus(tmp_path)
+    jm = JobManager(tmp_path / "runs", _sources(tmp_path, corpus), local_folders=True)
+    httpd = review_server.serve(tmp_path / "runs", 0, jobs=jm)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        assert call(base, "/api/app/config")[1]["local_folders"] is True
+        code, job = call(base, "/api/app/jobs", {"intake": INTAKE, "source": {"kind": "folder", "path": str(corpus)}})
+        assert code in (200, 201) and job["source"]["kind"] == "folder"
+        assert call(base, f"/api/app/jobs/{job['id']}/start", raw=b"")[0] in (200, 202)
+        assert wait_done(base, job["id"])["status"] == "done"
+        assert call(base, "/api/app/jobs", {"intake": INTAKE, "source": {"kind": "folder", "path": "relative/x"}})[0] == 400
+        assert call(base, "/api/app/jobs", {"intake": INTAKE,
+                                            "source": {"kind": "folder", "path": str(tmp_path / "missing")}})[0] == 400
+    finally:
+        httpd.shutdown()
+    # Not in desktop mode, and never in a public demo, even if asked for.
+    for jm2 in (JobManager(tmp_path / "r2", _sources(tmp_path, corpus)),
+                JobManager(tmp_path / "r3", _sources(tmp_path, corpus), public_demo=True, local_folders=True)):
+        with pytest.raises(JobError):
+            jm2.create({"intake": INTAKE, "source": {"kind": "folder", "path": str(corpus)}})
+
+
+def test_model_scope_all_lifts_the_budget(tmp_path):
+    corpus = _corpus(tmp_path)
+    jm = JobManager(tmp_path / "runs", _sources(tmp_path, corpus))
+    a = jm.create({"intake": INTAKE, "source": {"kind": "source", "name": "demo"}, "model_scope": "all"})
+    b = jm.create({"intake": INTAKE, "source": {"kind": "source", "name": "demo"}})
+    assert "--model-budget" in jm.command(a) and "--model-budget" not in jm.command(b)
+
+
+def test_model_described_files_are_not_unable():
+    row = {"bucket": "review"}
+    assert review_server._unable(row, {"understood": "metadata_only"})
+    assert not review_server._unable(row, {"understood": "metadata_only",
+                                           "model": {"output": {"description": "A photograph of a crypt."}}})

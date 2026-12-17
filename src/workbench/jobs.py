@@ -116,7 +116,7 @@ def intake_to_brief(intake: dict, job_id: str, purpose: str, profile: str) -> di
 class JobManager:
     def __init__(self, runs_dir: Path, sources_file: Path | None = None, *, public_demo: bool = False,
                  allow_remote: bool = False, max_upload_mb: int = 500, python: str | None = None,
-                 live_subdir: str = "live"):
+                 live_subdir: str = "live", local_folders: bool = False):
         self.runs = Path(runs_dir)
         self.live = self.runs / live_subdir
         self.uploads = self.runs / "_uploads"
@@ -128,6 +128,9 @@ class JobManager:
         self.max_upload = max_upload_mb * 1024 * 1024
         self.python = python or sys.executable
         self.live_subdir = live_subdir
+        # Desktop mode: the person running the app may point it at any folder on
+        # their own computer. Never on a shared or public server.
+        self.local_folders = bool(local_folders) and not public_demo
         self._lock = threading.Lock()
         self._queue: list[str] = []
         self._wake = threading.Event()
@@ -206,6 +209,7 @@ class JobManager:
         job_id = datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
         job = {"id": job_id, "run": f"{self.live_subdir}/{job_id}", "status": "draft", "created_at": _now(),
                "purpose": purpose, "model_profile": profile, "source": {"kind": kind},
+               "model_scope": "all" if body.get("model_scope") == "all" else "uncertain",
                "files_received": 0, "bytes_received": 0, "stages": {}, "returncode": None,
                "submitted_by": str(body.get("submitted_by") or "")[:60]}
         if kind == "source":
@@ -221,11 +225,20 @@ class JobManager:
             job["source"] = {"kind": "source", "name": s["name"], "subpath": sub, "label": s.get("label", s["name"]),
                              "exclude_glob": list(s.get("exclude_glob") or []), "no_path_cues": bool(s.get("no_path_cues"))}
             job["root"] = str(root)
+        elif kind == "folder":
+            if not self.local_folders:
+                raise JobError("folder paths are only accepted by the desktop app")
+            root = Path(str(src.get("path") or "").strip().strip('"')).expanduser()
+            if not root.is_absolute() or not root.is_dir():
+                raise JobError("that folder does not exist on this computer")
+            root = root.resolve()
+            job["source"] = {"kind": "folder", "path": str(root), "label": root.name or str(root)}
+            job["root"] = str(root)
         elif kind == "upload":
             job["root"] = str(self.uploads / job_id)
             Path(job["root"]).mkdir(parents=True)
         else:
-            raise JobError("source.kind must be 'upload' or 'source'")
+            raise JobError("source.kind must be 'upload', 'source' or 'folder'")
         out = self.live / job_id
         out.mkdir(parents=True)
         (out / "intake.json").write_text(json.dumps(intake, indent=2), encoding="utf-8")
@@ -367,6 +380,10 @@ class JobManager:
         out = self.live / job["id"]
         cmd = [self.python, "-u", str(RUN_TRIAGE), "--brief", str(out / "brief.json"), "--root", job["root"],
                "--out", str(out), "--model-profile", job["model_profile"]]
+        if job.get("model_scope") == "all":
+            # Every file that needs a model (images, scans, unclear text) goes to it,
+            # not only the default uncertain share. Right for image collections.
+            cmd += ["--model-budget", "1.0"]
         prof = {p["name"]: p for p in self.profiles()}[job["model_profile"]]
         if prof["remote"] and self.allow_remote:
             cmd.append("--allow-remote")
