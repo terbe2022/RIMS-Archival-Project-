@@ -25,7 +25,8 @@
         "accessions": [
           {"id": "ACC-PD-2026-004", "intake": "validation/synthetic-accessions/intake/ACC-PD-2026-004.json",
            "root": "validation/synthetic-accessions/corpus/PD_Image_Sensitivity_Set",
-           "labels": "validation/synthetic-accessions/labels/ACC-PD-2026-004/ground_truth.jsonl"}
+           "labels": "validation/synthetic-accessions/labels/ACC-PD-2026-004/ground_truth.jsonl",
+           "no_path_cues": true}
         ]
       },
       "candidates": {"vision": "discover:vision"},

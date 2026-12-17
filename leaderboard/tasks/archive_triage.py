@@ -75,6 +75,9 @@ class ArchiveTriage:
                    "--brief", str(REPO / a["intake"]), "--root", str(REPO / a["root"]),
                    "--out", str(out), "--model-profile", "candidate", "--allow-remote",
                    "--model-budget", str(self.model_budget)]
+            if a.get("no_path_cues"):
+                # test sets filed in folders named after their labels: folder names would leak the answer
+                cmd.append("--no-path-cues")
             log = (work / f"{a['id']}.log").open("w", encoding="utf-8")
             rc = subprocess.run(cmd, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT,
                                 timeout=self.timeout).returncode
