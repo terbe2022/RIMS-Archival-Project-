@@ -1,0 +1,587 @@
+/* Archives Accession Workbench — live app.
+ * Screens follow Gauri's V4 prototype (docs/design/prototype-v4): Home, Create a new intake,
+ * Saved drafts, Submitted intakes, Content review (dashboard + file list + file review), Export.
+ * Everything real goes through the review server API (scripts/review_server.py):
+ *   /api/app/*   start and watch pipeline runs     /api/runs/*  results, decisions, exports
+ * No framework, no build step: one file, so a feature can be added or removed in one place.
+ */
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const enc = encodeURIComponent;
+const apiRoot = () => window.AW_API_ROOT || "/api";   // static demo serves files from ./static-api
+const runPath = run => enc(run);   // the server splits on "/" before decoding, so a run name travels as one segment
+const S = {config: null, sources: [], profiles: [], runs: [], jobs: [], poll: null, list: null};
+
+async function api(path, opt = {}) {
+  const r = await fetch(path, opt);
+  const ct = r.headers.get("content-type") || "";
+  const body = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) throw new Error((body && body.error) || `${r.status} ${r.statusText}`);
+  return body;
+}
+const reviewer = () => localStorage.getItem("aw.reviewer") || "";
+
+const BANDS = [["high", "High"], ["mid", "Moderate"], ["low", "Low"], ["none", "Not relevant"], ["unable", "Unable to assess"]];
+const BUCKET_LABEL = {keep_core: "Keep", keep_context: "Keep for context", restricted: "Restrict", review: "Needs review",
+  keep_with_warning: "Keep with harmful-content statement", redact_then_release: "Redact, then release", unread: "Not read yet",
+  low_value: "Low value", exclude_duplicate: "Duplicate", exclude_system: "System file"};
+const DECISIONS = [["keep", "Retain"], ["keep_context", "Retain for context"], ["restrict", "Restrict access"],
+  ["warn", "Retain with harmful-content statement"], ["redact", "Redact, then release"], ["leave", "Do not retain"],
+  ["exclude", "Exclude (duplicate or system)"], ["unsure", "Further review needed"]];
+const SENS = ["none", "human_remains", "indigenous_cultural", "racialized_content", "hate_symbol", "graphic_violence", "nudity",
+  "medical", "sensitive_location", "minor_child", "hr_personnel", "ferpa_student", "credentials", "financial_personal",
+  "pii_ssn", "pii_contact", "other"];
+const PURPOSES = [["archival_accession", "Archival accession (appraise a transfer)"], ["research_question", "Research question"],
+  ["records_request", "Records request (FOIA / subpoena)"], ["sensitive_data_screen", "Sensitive-data screen before sharing"],
+  ["departure_handoff", "Departing employee hand-off"], ["retention_review", "Retention review"], ["corpus_building", "Build a teaching / research corpus"]];
+
+/* ------------------------------------------------------------------ routing */
+const ROUTES = {home: viewHome, new: viewNew, drafts: viewDrafts, intakes: viewIntakes, progress: viewProgress,
+  review: viewReview, files: viewFiles, export: viewExport};
+window.addEventListener("hashchange", route);
+async function route() {
+  clearInterval(S.poll);
+  closeDrawer();
+  const [name, ...rest] = (location.hash.replace(/^#\/?/, "") || "home").split("/");
+  const tab = {progress: "intakes", files: "review"}[name] || name;
+  document.querySelectorAll("#tabs a").forEach(a => a.classList.toggle("on", a.dataset.tab === tab));
+  const main = $("#main");
+  try { await (ROUTES[name] || viewHome)(main, rest.map(decodeURIComponent)); }
+  catch (e) { main.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  main.focus({preventScroll: true});
+}
+
+async function boot() {
+  S.config = await api("/api/app/config");
+  if (S.config.live) {
+    [S.sources, S.profiles] = await Promise.all([api("/api/app/sources"), api("/api/app/profiles")]);
+  }
+  $("#mode").innerHTML = S.config.static
+    ? `<b>Demo</b>Real pipeline output on test collections`
+    : S.config.public_demo
+    ? `<b>Public demo</b>Sample collections and your own uploads`
+    : S.config.live ? `<b>Internal</b>Live runs on this server` : `<b>Review only</b>Runs are started on the server`;
+  const ban = $("#banner");
+  if (S.config.static) {
+    ban.hidden = false;
+    ban.textContent = "Demo with synthetic and public-domain test collections only. These are real pipeline runs, but nothing new " +
+      "is run here and nothing is uploaded. Review decisions you make are kept only in this browser. " +
+      "To run it on your own files, download the desktop version (see the project README).";
+  } else if (S.config.public_demo) {
+    ban.hidden = false;
+    ban.textContent = "Public demo. Use the sample collections or upload files you are free to share. Do not upload private, " +
+      "restricted or personal material. Uploads and runs here can be seen by other visitors and are cleared regularly.";
+  }
+  route();
+}
+
+/* --------------------------------------------------------------------- home */
+function viewHome(main) {
+  main.innerHTML = `
+  <div class="grid2"><div>
+    <h2>Describe a collection. The pipeline reads every file. You decide.</h2>
+    <p class="lead">The workbench takes in a transfer, reads each file, suggests what to keep and who may see it,
+      and gives an archivist a place to record the final decision.</p>
+    <div class="card"><h3>How a run works</h3><ol>
+      <li><b>Intake.</b> Describe the collection and choose its files: upload them, or point at a connected folder.</li>
+      <li><b>Plain-code pass.</b> Every file is listed and fingerprinted. Duplicates, system files and formats are handled without AI.</li>
+      <li><b>Model pass.</b> Only files that need judgment go to a model (text or vision); the model is a setting, not code.</li>
+      <li><b>Assessment.</b> Relevance to your collecting priorities, possible sensitivity, and a suggested access level, each with evidence.</li>
+      <li><b>Your review.</b> Accept, restrict, redact or set aside each file. Decisions are kept with who made them and when.</li>
+      <li><b>Export.</b> Download the results: file list with decisions, report, restricted list, redacted copies.</li></ol></div>
+    <div class="btns"><a class="btn primary" href="#/new">Create a new intake</a>
+      <a class="btn" href="#/intakes">Submitted intakes</a><a class="btn" href="#/review">Content review</a></div>
+  </div><div>
+    <div class="card tint"><h3>Before you begin</h3>
+      <p class="muted">Required fields need an answer or an explicit Unknown. You can save an intake as a draft before adding files.</p>
+      <p class="muted">Suggestions from the system are never final decisions. Nothing is deleted: "Do not retain" is a recommendation for the archivist.</p></div>
+    <div class="card"><h3>This server</h3><p class="muted">${S.config.live
+      ? `${S.sources.length} connected source(s), ${S.profiles.filter(p => p.allowed).length} model setting(s) available.`
+      : "Live runs are off. You can review runs already on the server."}</p></div>
+  </div></div>`;
+}
+
+/* ------------------------------------------------------------- intake form */
+const FIELDS = [
+  ["01 · Collection information", [
+    ["title", "Accession title", "Give this accession a recognizable title so you can identify it later.", "text", true],
+    ["row", ["accession_id", "Official accession identifier", "If one has been assigned.", "text"],
+            ["record_series", "Record series", "The record series this material belongs to.", "text", true, true]],
+    ["row", ["date_received", "Date received", "When the archives received this material.", "date", true, true],
+            ["years", "Start year – End year", "Earliest and latest year covered.", "years", true, true]],
+    ["row", ["archivist", "Responsible archivist", "", "text"],
+            ["source_location", "Source location", "Where the originals are stored or came from.", "text", true, true]]]],
+  ["02 · Creator / creating unit", [
+    ["row", ["creator", "Name of creator or creating unit", "Who originally created these records?", "text"],
+            ["creator_role", "Creator or creating unit role", "What position or responsibility did the creator have?", "text"]],
+    ["other_notes", "Other notes", "The records' history: when the creator was active, who transferred them, how they reached the archives.", "area"]]],
+  ["03 · Collection context", [
+    ["functions", "Functions and activities", "What work did this person or office do?", "area", true, true],
+    ["website", "Creator or creating unit website", "", "text"],
+    ["subjects", "Subjects", "What topics do these records concern?", "text", true, true],
+    ["vocabulary", "Relevant controlled vocabulary", "Terms the system should use when describing and assessing relevance.", "area"],
+    ["other_context", "Other", "A project, event or organizational change that would help someone understand this collection.", "area"]]],
+  ["04 · Appraisal and scope", [
+    ["priorities", "Appraisal priorities", "What is most important to keep, and why? These guide the relevance assessment.", "area"],
+    ["out_of_scope", "Out of scope", "What falls outside what you collect. This guides assessment; it does not authorize deletion.", "area"],
+    ["appraisal_questions", "Appraisal questions", "Questions that need an archivist's judgment.", "area"],
+    ["question", "Research or request question", "For a research question or records request: the question itself.", "area"],
+    ["policy_reference", "Collecting-policy reference", "", "text"]]],
+  ["05 · Known restrictions and concerns", [
+    ["restriction_status", "Restriction status", "", "select", true, false,
+      ["Known restrictions", "Potential concerns — needs review", "No known restrictions", "Unknown — not checked"]],
+    ["restriction_details", "Restriction details", "Known or possible access or use restrictions, who gave the instruction and any end date.", "area"]]],
+];
+
+function fieldHTML(f, v) {
+  if (f[0] === "row") return `<div class="row">${f.slice(1).map(x => `<div>${fieldHTML(x, v)}</div>`).join("")}</div>`;
+  const [id, label, hint, type, req, unknown, opts] = f;
+  let input;
+  if (type === "area") input = `<textarea id="f_${id}">${esc(v[id])}</textarea>`;
+  else if (type === "select") input = `<select id="f_${id}">${opts.map(o => `<option ${v[id] === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+  else if (type === "years") input = `<div class="row"><input type="text" id="f_start_year" placeholder="Start year" value="${esc(v.start_year)}">
+      <input type="text" id="f_end_year" placeholder="End year" value="${esc(v.end_year)}"></div>`;
+  else input = `<input type="${type === "date" ? "date" : "text"}" id="f_${id}" value="${esc(v[id])}">`;
+  const unk = unknown ? `<label class="muted"><input type="checkbox" id="u_${id}" ${v["unknown_" + id] ? "checked" : ""}> Unknown</label>` : "";
+  return `<label class="f" for="f_${id}">${esc(label)}${req ? " *" : ""}</label>${hint ? `<div class="hint">${esc(hint)}</div>` : ""}${input}${unk}`;
+}
+function readForm() {
+  const v = {};
+  document.querySelectorAll("[id^=f_]").forEach(el => v[el.id.slice(2)] = el.value);
+  document.querySelectorAll("[id^=u_]").forEach(el => { if (el.checked) v["unknown_" + el.id.slice(2)] = true; });
+  return v;
+}
+
+async function viewNew(main, [draftId]) {
+  const drafts = JSON.parse(localStorage.getItem("aw.drafts") || "{}");
+  const d = (draftId && drafts[draftId]) || {id: "d" + Date.now(), intake: {}, purpose: "archival_accession", model_profile: "offline"};
+  const live = S.config.live;
+  const srcOpts = S.sources.map(s => `<option value="${esc(s.name)}" ${s.available ? "" : "disabled"}>${esc(s.label)}${s.available ? "" : " (not available)"}</option>`).join("");
+  const profOpts = S.profiles.map(p => `<option value="${esc(p.name)}" ${p.allowed ? "" : "disabled"} ${d.model_profile === p.name ? "selected" : ""}>${esc(p.name)} · ${p.roles.length ? p.roles.join(" + ") : "no model, plain code only"}${p.remote ? " · remote" : ""}${p.allowed ? "" : " (not allowed here)"}</option>`).join("");
+  main.innerHTML = `
+  <div style="display:flex;justify-content:space-between;align-items:center"><h2>Create a new intake</h2><span class="chip">Draft · not submitted</span></div>
+  <div class="grid2"><div>
+    <form id="form" onsubmit="return false">
+      <div class="card"><label class="f" for="f_purpose">What is this run for?</label>
+        <div class="hint">The same pipeline serves other university work; the purpose changes what it looks for.</div>
+        <select id="purpose">${PURPOSES.map(([k, l]) => `<option value="${k}" ${d.purpose === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+      ${FIELDS.map(([title, fs], i) => `<div class="card"><div class="section-title">${esc(title)}${i === 0 ? '<span class="req">Required fields need an answer or an explicit Unknown.</span>' : ""}</div>
+        ${fs.map(f => fieldHTML(f, d.intake)).join("")}</div>`).join("")}
+      <div class="card"><div class="section-title">06 · Files to assess</div>
+        ${live ? `<div class="opts" id="srckind">
+          <label><input type="radio" name="kind" value="upload" checked> Upload files, a folder or a .zip</label>
+          ${S.config.local_folders ? `<label><input type="radio" name="kind" value="folder"> A folder on this computer</label>` : ""}
+          ${S.sources.length ? `<label><input type="radio" name="kind" value="source"> Use a connected folder</label>` : ""}</div>
+        <div id="k_folder" hidden><label class="f" for="folderpath">Folder path</label>
+          <input type="text" id="folderpath" placeholder="e.g. C:\\Users\\you\\Documents\\Accession 2026-14">
+          <div class="hint">Files are read where they are. Nothing is copied or uploaded; only files that need a model's judgment are sent to the model service you choose below.</div></div>
+        <div id="k_upload"><div class="dropzone" id="drop">Drag files or a folder here, or
+          <label class="btn small"><input type="file" id="pick_files" multiple hidden> Select files</label>
+          <label class="btn small"><input type="file" id="pick_dir" webkitdirectory multiple hidden> Select folder</label>
+          <div class="muted" style="margin-top:6px">Limit ${S.config.max_upload_mb} MB per intake. A .zip is unpacked on the server.</div></div>
+          <div id="picked" class="muted" style="margin-top:6px">No files selected.</div></div>
+        <div id="k_source" hidden><label class="f" for="src">Connected folder</label><select id="src">${srcOpts}</select>
+          <div class="hint" id="srcdesc"></div>
+          <label class="f" for="subpath">Sub-folder (optional)</label><input type="text" id="subpath" placeholder="e.g. 2019/Committee">
+        </div>
+        <label class="f" for="profile">Model setting</label>
+        <div class="hint">"offline" uses plain code only and calls no model. Other settings send only the files that need judgment.</div>
+        <select id="profile">${profOpts}</select>
+        <label class="f" for="scope">Files the model reads</label>
+        <select id="scope"><option value="uncertain" ${d.model_scope !== "all" ? "selected" : ""}>Only files plain code is unsure about (about 15%, fastest)</option>
+          <option value="all" ${d.model_scope === "all" ? "selected" : ""}>Every file that needs a model: images, scans, unclear text (best for image collections)</option></select>`
+        : `<p class="muted">Live runs are off on this server. Save the intake as a draft; an administrator can run it.</p>`}
+      </div>
+      <div class="btns"><button class="btn" id="save">Save draft</button>
+        ${live ? `<button class="btn primary" id="submit">Submit intake and start</button>` : ""}
+        <span class="muted" id="status"></span></div>
+      <div class="meter" id="meter" hidden><i></i></div>
+      <div id="formerr"></div>
+    </form>
+  </div><div>
+    <div class="card tint"><h3>How this information is used</h3>
+      <p class="muted">Creator, provenance and collection context support descriptions written by the system.</p>
+      <p class="muted">Appraisal priorities and scope drive a separate relevance assessment. Restrictions you record here are carried
+        onto every file and shown next to anything the system detects.</p></div>
+    ${live && S.sources.some(s => s.has_intake) ? `<div class="card"><h3>Try a sample collection</h3>
+      <p class="muted">Fill the form from a synthetic or public-domain test collection and run it for real.</p>
+      <select id="sample">${S.sources.filter(s => s.has_intake).map(s => `<option value="${esc(s.name)}">${esc(s.label)}</option>`).join("")}</select>
+      <div class="btns"><button class="btn" id="fill">Fill sample intake</button></div></div>` : ""}
+  </div></div>`;
+
+  let picked = [];
+  const showPicked = () => $("#picked").textContent = picked.length
+    ? `${picked.length} file(s), ${(picked.reduce((a, f) => a + f.file.size, 0) / 1048576).toFixed(1)} MB selected.` : "No files selected.";
+  const add = files => { for (const f of files) picked.push({file: f, path: f.webkitRelativePath || f.relPath || f.name}); showPicked(); };
+  if (live) {
+    $("#pick_files").onchange = e => add(e.target.files);
+    $("#pick_dir").onchange = e => add(e.target.files);
+    const drop = $("#drop");
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+    drop.ondragleave = () => drop.classList.remove("over");
+    drop.ondrop = async e => { e.preventDefault(); drop.classList.remove("over"); add(await droppedFiles(e.dataTransfer)); };
+    const kind = () => (document.querySelector("input[name=kind]:checked") || {}).value;
+    document.querySelectorAll("input[name=kind]").forEach(r => r.onchange = () => {
+      $("#k_upload").hidden = kind() !== "upload"; $("#k_source").hidden = kind() !== "source";
+      if ($("#k_folder")) $("#k_folder").hidden = kind() !== "folder"; });
+    const desc = () => { const s = S.sources.find(x => x.name === $("#src").value); $("#srcdesc").textContent = s ? s.description : ""; };
+    if ($("#src")) { $("#src").onchange = desc; desc(); }
+    if ($("#fill")) $("#fill").onclick = async () => {
+      const name = $("#sample").value;
+      const intake = await api(`/api/app/sources/${enc(name)}/intake`);
+      viewNewFill(intake);
+      const r = document.querySelector("input[name=kind][value=source]");
+      if (r) { r.checked = true; r.onchange(); $("#src").value = name; desc(); }
+    };
+  }
+  const collect = () => ({...d, intake: readForm(), purpose: $("#purpose").value, model_profile: $("#profile") ? $("#profile").value : d.model_profile, model_scope: $("#scope") ? $("#scope").value : d.model_scope,
+    saved_at: new Date().toISOString()});
+  $("#save").onclick = () => {
+    const all = JSON.parse(localStorage.getItem("aw.drafts") || "{}");
+    all[d.id] = collect();
+    localStorage.setItem("aw.drafts", JSON.stringify(all));
+    $("#status").textContent = "Draft saved in this browser.";
+  };
+  if (live) $("#submit").onclick = async () => {
+    const form = collect(), err = $("#formerr");
+    err.innerHTML = "";
+    const missing = [];
+    if (!form.intake.title) missing.push("Accession title");
+    const kind = document.querySelector("input[name=kind]:checked").value;
+    if (kind === "upload" && !picked.length) missing.push("files to assess");
+    if (kind === "folder" && !$("#folderpath").value.trim()) missing.push("the folder path");
+    if (kind === "upload" && picked.reduce((a, f) => a + f.file.size, 0) > S.config.max_upload_mb * 1048576)
+      missing.push(`files under the ${S.config.max_upload_mb} MB limit (or a connected folder)`);
+    if (missing.length) { err.innerHTML = `<div class="err">Please add: ${esc(missing.join(", "))}.</div>`; return; }
+    $("#submit").disabled = true;
+    try {
+      $("#status").textContent = "Creating the intake…";
+      const source = kind === "upload" ? {kind: "upload"}
+        : kind === "folder" ? {kind: "folder", path: $("#folderpath").value.trim()}
+        : {kind: "source", name: $("#src").value, subpath: $("#subpath").value};
+      const job = await api("/api/app/jobs", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({intake: form.intake, purpose: form.purpose, model_profile: form.model_profile, model_scope: form.model_scope, source, submitted_by: reviewer()})});
+      if (kind === "upload") await uploadAll(job.id, picked);
+      $("#status").textContent = "Starting the run…";
+      await api(`/api/app/jobs/${enc(job.id)}/start`, {method: "POST", headers: {"Content-Length": "0"}});
+      const all = JSON.parse(localStorage.getItem("aw.drafts") || "{}");
+      delete all[d.id]; localStorage.setItem("aw.drafts", JSON.stringify(all));
+      location.hash = `#/progress/${enc(job.id)}`;
+    } catch (e) {
+      err.innerHTML = `<div class="err">${esc(e.message)}</div>`; $("#submit").disabled = false; $("#status").textContent = "";
+    }
+  };
+}
+function viewNewFill(intake) {
+  for (const [k, v] of Object.entries(intake)) { const el = $("#f_" + k); if (el) el.value = v; }
+}
+async function droppedFiles(dt) {
+  const out = [];
+  const walk = (entry, prefix) => new Promise(res => {
+    if (entry.isFile) entry.file(f => { f.relPath = prefix + f.name; out.push(f); res(); });
+    else if (entry.isDirectory) {
+      const r = entry.createReader(), all = [];
+      const read = () => r.readEntries(async es => { if (!es.length) { for (const e of all) await walk(e, prefix + entry.name + "/"); res(); } else { all.push(...es); read(); } });
+      read();
+    } else res();
+  });
+  const items = [...(dt.items || [])].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (!items.length) return [...dt.files];
+  for (const e of items) await walk(e, "");
+  return out;
+}
+async function uploadAll(jobId, picked) {
+  const meter = $("#meter"), bar = meter.firstElementChild;
+  meter.hidden = false;
+  const total = picked.reduce((a, f) => a + f.file.size, 0) || 1;
+  let sent = 0, i = 0;
+  for (const p of picked) {
+    $("#status").textContent = `Uploading ${++i} of ${picked.length}: ${p.path}`;
+    await api(`/api/app/jobs/${enc(jobId)}/files?path=${enc(p.path)}`, {method: "POST", body: p.file,
+      headers: {"Content-Type": "application/octet-stream"}});
+    sent += p.file.size; bar.style.width = `${Math.round(100 * sent / total)}%`;
+  }
+}
+
+/* -------------------------------------------------------- drafts / intakes */
+function viewDrafts(main) {
+  const drafts = Object.values(JSON.parse(localStorage.getItem("aw.drafts") || "{}"));
+  main.innerHTML = `<h2>Saved Draft Intakes</h2><p class="lead">Drafts are kept in this browser until you submit them.</p>
+    <div class="card list">${drafts.length ? drafts.map(d => `<div class="item"><div><div class="ti">${esc(d.intake.title || "Untitled draft")}</div>
+      <div class="muted">Saved ${esc((d.saved_at || "").replace("T", " ").slice(0, 16))} · ${esc(d.purpose)}</div></div>
+      <div><a class="btn small" href="#/new/${enc(d.id)}">Open draft</a> <button class="btn small" data-del="${esc(d.id)}">Delete</button></div></div>`).join("")
+      : `<p class="muted">No saved drafts.</p>`}</div>`;
+  main.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
+    const all = JSON.parse(localStorage.getItem("aw.drafts") || "{}"); delete all[b.dataset.del];
+    localStorage.setItem("aw.drafts", JSON.stringify(all)); viewDrafts(main); });
+}
+
+const STATUS_CHIP = {draft: "unk", queued: "warn", running: "warn", done: "ok", failed: "bad"};
+async function viewIntakes(main) {
+  const [jobs, runs] = await Promise.all([S.config.live ? api("/api/app/jobs") : [], api("/api/runs")]);
+  const jobRuns = new Set(jobs.map(j => j.run));
+  const other = runs.filter(r => !jobRuns.has(r.run));
+  main.innerHTML = `<h2>Submitted Intakes</h2><p class="lead">Every intake submitted here, with its run status. Earlier runs started on the server are listed below.</p>
+    <div class="card"><table class="t"><thead><tr><th>Accession</th><th>Status</th><th>Source</th><th>Model</th><th>Submitted</th><th></th></tr></thead><tbody>
+    ${jobs.length ? jobs.map(j => `<tr><td><b>${esc(j.title)}</b><div class="muted">${esc(j.purpose)}</div></td>
+      <td><span class="chip ${STATUS_CHIP[j.status] || ""}">${esc(j.status)}</span>${j.error ? `<div class="muted">${esc(j.error)}</div>` : ""}</td>
+      <td>${esc(j.source.kind === "upload" ? `upload · ${j.files_received} files` : j.source.label + (j.source.subpath ? " / " + j.source.subpath : ""))}</td>
+      <td>${esc(j.model_profile)}</td><td>${esc((j.created_at || "").replace("T", " ").slice(0, 16))}</td>
+      <td style="white-space:nowrap"><a class="btn small" href="#/progress/${enc(j.id)}">Progress</a>
+        ${j.status === "done" ? `<a class="btn small primary" href="#/review/${enc(j.run)}">Content review</a>` : ""}</td></tr>`).join("")
+      : `<tr><td colspan="6" class="muted">${S.config.live ? "Nothing submitted yet." : "Live runs are off on this server."}</td></tr>`}
+    </tbody></table></div>
+    ${other.length ? `<h3 class="serif">Earlier runs on this server</h3><div class="card"><table class="t"><tbody>
+      ${other.map(r => `<tr><td><b>${esc(r.title || r.run)}</b><div class="muted">${esc(r.run)}</div></td><td>${esc(r.files ?? "")} files</td>
+      <td>${esc(r.purpose || "")}</td><td><a class="btn small" href="#/review/${enc(r.run)}">Content review</a></td></tr>`).join("")}</tbody></table></div>` : ""}`;
+}
+
+async function viewProgress(main, [jobId]) {
+  const draw = async () => {
+    const p = await api(`/api/app/jobs/${enc(jobId)}/progress`);
+    const j = p.job, running = j.status === "running";
+    let firstOpen = true;
+    main.innerHTML = `<div class="steps"><div>Intake</div><div class="on">Processing</div><div>Content review</div><div>Export review results</div></div>
+      <h2>Processing</h2><p class="lead">${esc(j.id)} · <span class="chip ${STATUS_CHIP[j.status]}">${esc(j.status)}</span>
+        ${j.status === "queued" && j.queue_position ? ` · position ${j.queue_position} in the queue` : ""}
+        ${j.seconds != null ? ` · finished in ${j.seconds} s` : ""}</p>
+      ${j.error ? `<div class="err">${esc(j.error)}</div>` : ""}
+      <div class="grid2"><div class="card"><ul class="progress-list">${p.stages.map(s => {
+        let cls = s.done ? "done" : "";
+        if (!s.done && running && firstOpen) { cls = "run"; firstOpen = false; }
+        return `<li><span class="dot ${cls}"></span><b>${esc(s.label)}</b>${s.detail ? `<div class="muted" style="margin-left:30px">${esc(s.detail)}${s.at_seconds != null ? ` · ${s.at_seconds} s` : ""}</div>` : ""}</li>`;
+      }).join("")}</ul>
+      ${j.status === "done" ? `<div class="btns"><a class="btn primary" href="#/review/${enc(j.run)}">Open Content review</a>
+        <a class="btn" href="#/export/${enc(j.run)}">Export results</a></div>` : ""}</div>
+      <div class="card"><h3>Run details</h3><div class="muted">Source: ${esc(j.source.kind === "upload" ? `upload, ${j.files_received} file(s)` : j.source.label)}<br>
+        Model setting: ${esc(j.model_profile)}<br>Purpose: ${esc(j.purpose)}</div></div></div>
+      <h3 class="serif">Pipeline log</h3><pre class="log">${esc(p.log_tail.join("\n")) || "Waiting to start…"}</pre>`;
+    if (!["queued", "running"].includes(j.status)) clearInterval(S.poll);
+  };
+  await draw();
+  S.poll = setInterval(() => draw().catch(() => {}), 1500);
+}
+
+/* ------------------------------------------------------------ content review */
+async function pickRun(run) {
+  S.runs = await api("/api/runs");
+  if (!run && S.runs.length) run = S.runs[S.runs.length - 1].run;
+  return run;
+}
+function runSelect(run, hashBase) {
+  return `<label class="muted">Selected accession <select id="runsel" style="width:auto;min-width:320px">
+    ${S.runs.map(r => `<option value="${esc(r.run)}" ${r.run === run ? "selected" : ""}>${esc(r.title || r.run)} · ${esc(r.files ?? "?")} files</option>`).join("")}</select></label>`;
+}
+function bindRunSelect(hashBase) { const s = $("#runsel"); if (s) s.onchange = () => location.hash = `#/${hashBase}/${enc(s.value)}`; }
+
+const EXPLORE = [["relevance", "Relevance"], ["sensitivity", "Sensitivity"], ["evidence", "Evidence coverage"],
+  ["progress", "Review progress"], ["categories", "Collecting-priority matches"], ["outcomes", "Suggested outcomes"], ["reliability", "Category reliability"]];
+
+async function viewReview(main, args) {
+  const run = await pickRun(args.length > 1 && EXPLORE.some(e => e[0] === args[args.length - 1]) ? args.slice(0, -1).join("/") : args.join("/"));
+  const panel = EXPLORE.some(e => e[0] === args[args.length - 1]) ? args[args.length - 1] : "relevance";
+  if (!run) { main.innerHTML = `<h2>Content review</h2><p class="lead">No runs yet. <a href="#/new">Create a new intake</a>.</p>`; return; }
+  const d = await api(`/api/runs/${runPath(run)}/dashboard`);
+  const go = q => `#/files/${enc(run)}/${enc(q)}`;
+  const pct = n => d.total ? Math.round(100 * n / d.total) : 0;
+  const bars = (items, cls = () => "") => `<table class="bars">${items.map(([k, label, n, q]) =>
+    `<tr><td class="l">${esc(label)}</td><td><a class="bar" href="${q ? go(q) : "#"}" title="Show these files" style="display:block"><i class="${cls(k)}" style="width:${pct(n)}%"></i></a></td>
+     <td class="n"><b>${n}</b> <span class="muted">${pct(n)}%</span></td></tr>`).join("")}</table>`;
+  let body = "";
+  if (panel === "relevance") {
+    body = `<h3 class="serif">Relevance to collecting priorities</h3>
+      <p>The system rated <b>${d.relevance.high} of ${d.total} files (${pct(d.relevance.high)}%)</b> highly relevant. It had too little evidence to assess ${d.relevance.unable}.</p>
+      <details><summary>Collecting priorities for this accession</summary><ul>${(d.brief.keep || []).map(k => `<li>${esc(k)}</li>`).join("") || "<li class='muted'>None recorded</li>"}</ul>
+        ${(d.brief.drop || []).length ? `<div class="muted">Out of scope: ${esc(d.brief.drop.join(" "))}</div>` : ""}</details>
+      ${bars(BANDS.map(([k, l]) => [k, l, d.relevance[k] || 0, k === "unable" ? "view=unable" : `band=${k}`]),
+        k => ({mid: "b1", low: "b2", none: "b3", unable: "hatch"}[k] || ""))}`;
+  } else if (panel === "sensitivity") {
+    const cats = Object.entries(d.sensitivity_categories);
+    body = `<h3 class="serif">Sensitivity</h3><p>${d.cards.possible_sensitivity} file(s) have a possible concern flagged by the system.
+      Restrictions recorded at intake apply on top of these.</p>
+      ${bars(Object.entries(d.access).map(([k, n]) => [k, `Access: ${k}`, n, `access=${k}`]), k => k === "open" ? "b3" : "amber")}
+      <h3 style="margin-top:16px">Concerns detected (strong evidence)</h3>${cats.length ? bars(cats.map(([k, n]) => [k, k.replace(/_/g, " "), n, "view=sensitive"]), () => "amber") : "<p class='muted'>None detected.</p>"}
+      ${Object.keys(d.weak_sensitivity_cues || {}).length ? `<details><summary>Weak cues (a single word or phrase; not counted above)</summary>
+        ${bars(Object.entries(d.weak_sensitivity_cues).map(([k, n]) => [k, k.replace(/_/g, " "), n, ""]), () => "b2")}</details>` : ""}
+      ${(d.brief.protect || []).length ? `<div class="assess"><div class="k">Restrictions carried from intake</div>${d.brief.protect.map(p => `<div>${esc(p)}</div>`).join("")}</div>` : ""}`;
+  } else if (panel === "evidence") {
+    const lab = {full: "Fully examined", partial: "Partly examined", metadata_only: "Name and metadata only", none: "Not examined", unknown: "Unknown"};
+    body = `<h3 class="serif">Evidence coverage</h3><p>How much of each file the system could read. This is coverage, not confidence.</p>
+      ${bars(Object.entries(d.evidence).map(([k, n]) => [k, lab[k] || k, n, ["none", "metadata_only"].includes(k) ? "view=unable" : ""]),
+        k => ({partial: "b1", metadata_only: "b2", none: "hatch"}[k] || ""))}
+      <p class="muted">Model: ${esc(d.models ? d.models.profile : "offline")} · ${esc((d.model_calls || {}).called ?? 0)} model call(s) · run took ${esc(d.seconds)} s.</p>`;
+  } else if (panel === "progress") {
+    body = `<h3 class="serif">Review progress</h3><p><b>${d.review.decided}</b> of ${d.total} files have a decision. ${d.review.open} are open.
+      ${d.review.decided ? `Reviewers agreed with the system on ${d.review.agree_with_pipeline} and changed ${d.review.disagree_with_pipeline}.` : ""}</p>
+      ${bars([["open", "No decision yet", d.review.open, "decided=no"], ...DECISIONS.map(([k, l]) => [k, l, d.review.by_decision[k] || 0, "decided=yes"])])}`;
+  } else if (panel === "categories") {
+    body = `<h3 class="serif">Collecting-priority matches</h3><p>Content categories the system found, by number of files. A file can match several.</p>
+      ${bars(Object.entries(d.categories).map(([k, n]) => [k, k.replace(/_/g, " "), n, `q=`]))}`;
+  } else if (panel === "outcomes") {
+    body = `<h3 class="serif">Suggested outcomes</h3><p>What the system suggests for each file before review.</p>
+      ${bars(Object.entries(d.buckets).map(([k, n]) => [k, BUCKET_LABEL[k] || k, n, `bucket=${k}`]), k => ({restricted: "red", review: "amber", unread: "hatch"}[k] || ""))}`;
+  } else if (panel === "reliability") {
+    let sc = null;
+    try { sc = await api(`/api/runs/${runPath(run)}/score`); } catch (e) { /* no answer key */ }
+    body = sc ? `<h3 class="serif">Category reliability</h3><p>This collection has an answer key, so the system's suggestions are scored against it.</p>
+      <table class="t"><tbody>${Object.entries(sc).filter(([k, v]) => typeof v !== "object").map(([k, v]) => `<tr><td>${esc(k.replace(/_/g, " "))}</td><td><b>${esc(v)}</b></td></tr>`).join("")}</tbody></table>`
+      : `<h3 class="serif">Category reliability</h3><p class="muted">Reliability is measured on collections with an answer key (the synthetic and public-domain test sets). This collection has none.</p>`;
+  }
+  main.innerHTML = `<div class="steps"><div>Intake</div><div>Processing</div><div class="on">Content review</div><div>Export review results</div></div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><h2 class="serif" style="font-size:40px">Content review</h2>
+      <label class="muted">Reviewer <input type="text" id="who" value="${esc(reviewer())}" placeholder="your name" style="width:180px"></label></div>
+    <p class="lead">Explore the assessment and review the files behind each count.</p>${runSelect(run)}
+    <span class="muted"> · ${esc(d.brief.id || "")} · ${esc(d.brief.purpose || "")}</span>
+    <div class="cards">
+      ${[["", d.total, "Total files", "In this accession"], ["view=relevant", d.cards.high_relevance, "High relevance", "To collecting priorities"],
+         ["view=sensitive", d.cards.possible_sensitivity, "Possible sensitivity", "Flagged by the system"],
+         ["view=unable", d.cards.unable_to_assess, "Unable to assess", "Too little evidence"],
+         ["view=attention", d.cards.need_attention, "Need attention", "Have an issue to review"]]
+        .map(([q, n, t, s]) => `<a class="stat" href="${go(q)}" style="text-decoration:none;color:inherit"><div class="n">${n}</div><div class="t">${t}</div><div class="s">${s}</div></a>`).join("")}
+    </div><p class="muted">A file can appear on more than one card.</p>
+    <div class="grid2"><div class="card">${body}<div class="btns"><a href="${go("")}">View all files</a></div></div>
+      <div class="card explore"><h3 class="serif">Explore this accession</h3>${EXPLORE.map(([k, l]) =>
+        `<a href="#/review/${enc(run)}/${k}" class="${k === panel ? "on" : ""}">${esc(l)}</a>`).join("")}</div></div>`;
+  bindRunSelect("review");
+  $("#who").onchange = e => localStorage.setItem("aw.reviewer", e.target.value.trim());
+}
+
+/* ---------------------------------------------------------------- file list */
+async function viewFiles(main, [run, query = ""]) {
+  await pickRun(run);
+  const params = new URLSearchParams(query);
+  const state = Object.fromEntries(params);
+  const page = Number(state.page || 0), size = 25;
+  const q = new URLSearchParams({...state, limit: size, offset: page * size});
+  q.delete("page");
+  const res = await api(`/api/runs/${runPath(run)}/files?${q}`);
+  S.list = {run, items: res.items, query};
+  const set = (k, v) => { const p = new URLSearchParams(query); v ? p.set(k, v) : p.delete(k); p.delete("page"); location.hash = `#/files/${enc(run)}/${enc(p.toString())}`; };
+  const desc = Object.entries(state).filter(([k]) => k !== "page").map(([k, v]) => `${k}: ${v}`).join(" · ");
+  main.innerHTML = `<div class="steps"><div>Intake</div><div>Processing</div><div class="on">Content review</div><div>Export review results</div></div>
+    <p><a href="#/review/${enc(run)}">Content review</a> › Files ${desc ? `(${esc(desc)})` : ""}</p>
+    <h2 class="serif">Files in this selection</h2>${runSelect(run)}
+    <div class="card"><div class="row"><div><label class="f" for="fq">Search files</label><input type="text" id="fq" value="${esc(state.q || "")}" placeholder="Filename, title or description"></div>
+      <div class="row"><div><label class="f" for="fview">Show</label><select id="fview">
+        ${[["", "All files"], ["relevant", "High relevance"], ["sensitive", "Possible sensitivity"], ["unable", "Unable to assess"], ["attention", "Need attention"]]
+          .map(([k, l]) => `<option value="${k}" ${state.view === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div><label class="f" for="fdec">Decision</label><select id="fdec">${[["", "Any"], ["no", "No decision yet"], ["yes", "Decided"]]
+          .map(([k, l]) => `<option value="${k}" ${state.decided === k ? "selected" : ""}>${l}</option>`).join("")}</select></div></div></div>
+    <p class="muted">Showing ${res.total ? page * size + 1 : 0}–${Math.min(res.total, (page + 1) * size)} of ${res.total} files</p>
+    <div class="list">${res.items.map((it, i) => `<div class="item"><div><div class="ti">${esc(it.title || it.path)}</div>
+      <div class="muted">${esc((it.extension || "").toUpperCase())} · ${esc(it.path)}</div>
+      <div>${chipBand(it.band, it)} ${chipBucket(it.bucket)} ${it.access !== "open" ? `<span class="chip warn">access: ${esc(it.access)}</span>` : ""}
+        ${it.decision ? `<span class="chip ok">Reviewed · ${esc(labelDecision(it.decision))}</span>` : `<span class="chip">Not reviewed</span>`}
+        ${(it.flags || []).map(f => `<span class="chip unk">${esc(f.replace(/_/g, " "))}</span>`).join("")}</div></div>
+      <div><button class="btn small" data-open="${i}">Open review</button></div></div>`).join("") || "<p class='muted'>No files match.</p>"}</div>
+    <div class="btns">${page > 0 ? `<button class="btn small" id="prev">Previous page</button>` : ""}
+      ${(page + 1) * size < res.total ? `<button class="btn small" id="next">Next page</button>` : ""}</div></div>`;
+  bindRunSelect("files");
+  $("#fq").onchange = e => set("q", e.target.value.trim());
+  $("#fview").onchange = e => set("view", e.target.value);
+  $("#fdec").onchange = e => set("decided", e.target.value);
+  const pg = n => { const p = new URLSearchParams(query); p.set("page", n); location.hash = `#/files/${enc(run)}/${enc(p.toString())}`; };
+  if ($("#prev")) $("#prev").onclick = () => pg(page - 1);
+  if ($("#next")) $("#next").onclick = () => pg(page + 1);
+  main.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openFile(Number(b.dataset.open)));
+}
+const chipBand = (b, it) => (it && ("unable" in it ? it.unable : (it.bucket === "unread" || ["none", "metadata_only"].includes(it.understood))))
+  ? `<span class="chip unk">Relevance · unable to assess</span>` : `<span class="chip">Relevance · ${esc({high: "High", mid: "Moderate", low: "Low", none: "Not relevant"}[b] || b || "?")}</span>`;
+const chipBucket = b => `<span class="chip ${{restricted: "bad", review: "warn", unread: "unk"}[b] || ""}">Suggested · ${esc(BUCKET_LABEL[b] || b)}</span>`;
+const labelDecision = k => (DECISIONS.find(d => d[0] === k) || [k, k])[1];
+
+/* -------------------------------------------------------------- file review */
+function closeDrawer() { $("#drawer").hidden = true; $("#scrim").hidden = true; }
+$("#scrim").onclick = closeDrawer;
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+
+async function openFile(i) {
+  const {run, items} = S.list, it = items[i];
+  const base = `${apiRoot()}/runs/${runPath(run)}/files/${enc(it.file_uid)}`;
+  const f = await api(`/api/runs/${runPath(run)}/files/${enc(it.file_uid)}`);
+  const t = f.triage, s = f.semantic || {}, last = f.history[f.history.length - 1];
+  const img = /^(jpe?g|png|gif|webp|bmp)$/i.test(s.extension || "");
+  const sens = (s.sensitivity || []).map(c => typeof c === "object"
+    ? `${c.category.replace(/_/g, " ")} (${c.strength || "?"} evidence)${c.evidence ? `: “${String(c.evidence).slice(0, 220)}”` : ""}` : c);
+  const strong = (s.sensitivity || []).some(c => c.strength === "strong");
+  const pii = (s.pii || {}).fields || [];
+  const dr = $("#drawer");
+  dr.innerHTML = `<div class="dh"><span class="muted">FILE REVIEW · ${i + 1} OF ${items.length}</span>
+      <span><button class="btn small" id="dprev" ${i ? "" : "disabled"}>Previous</button> <button class="btn small" id="dnext" ${i < items.length - 1 ? "" : "disabled"}>Next</button>
+      <button class="btn small" id="dclose">Close</button></span></div>
+    <div class="db"><div class="muted">${esc((s.extension || "").toUpperCase())} · ${esc(t.folder)}</div>
+      <h2 style="font-size:24px;margin-top:4px">${esc(t.title || t.path)}</h2><div class="muted">${esc(t.path)}</div>
+      <div style="margin-top:8px">${last ? `<span class="chip ok">Review saved · ${esc(labelDecision(last.decision))}</span>` : `<span class="chip">Not reviewed</span>`}</div>
+      ${img ? `<img class="preview" alt="Preview of ${esc(t.path)}" src="${base}/content">` : ""}
+      <div class="btns"><a class="btn small" href="${base}/content" target="_blank" rel="noopener">Open original</a>
+        ${t.redacted_copy ? `<a class="btn small" href="${base}/redacted?level=reading_room" target="_blank" rel="noopener">Open redacted copy</a>` : ""}</div>
+      <div class="assess"><div class="k">Machine-generated assessment · ${esc(s.semantic_version || "")}${s.model ? " · model" : " · plain code"}</div>
+        <h3 style="margin-top:8px">Description</h3><p>${esc((s.model && s.model.description) || t.summary || "No description.")}</p>
+        <h3>Relevance to collecting priorities</h3>${chipBand(t.band, {bucket: t.bucket, understood: s.understood,
+          unable: t.bucket === "unread" || (["none", "metadata_only"].includes(s.understood) && !((s.model || {}).output || {}).description)})}
+        <p>${esc(t.relevance_why || "")}</p>
+        <h3>Suggested outcome</h3>${chipBucket(t.bucket)}<p class="muted">${esc(t.why || "")}</p>
+        <div class="muted"><b>Evidence coverage:</b> ${esc(s.understood || "unknown")}${s.needs ? ` · needs ${esc(s.needs)}` : ""}. This is coverage, not a confidence score.</div>
+        ${(t.categories || []).length ? `<h3 style="margin-top:10px">Collecting-priority matches</h3>${t.categories.map(c => `<span class="chip">${esc(c)}</span>`).join("")}` : ""}
+      </div>
+      <h3>Sensitivity &amp; known restrictions</h3>
+      ${t.access !== "open" || strong || pii.length ? `<span class="chip warn">Potential concern detected</span>`
+        : sens.length ? `<span class="chip unk">Weak cue only</span>` : `<span class="chip ok">No concern detected in evidence</span>`}
+      <p>Access suggested: <b>${esc(t.access)}</b>${(t.access_why || []).length ? ` — ${esc([].concat(t.access_why).join("; "))}` : ""}</p>
+      ${sens.length ? `<ul>${sens.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      ${pii.length ? `<p class="muted">Personal identifiers found: ${esc([...new Set(pii.map(p => p.type))].join(", "))} (${pii.length} place(s)).</p>` : ""}
+      <form id="rev" onsubmit="return false"><fieldset><legend>Your review</legend>
+        <div class="opts">${DECISIONS.map(([k, l]) => `<label><input type="radio" name="dec" value="${k}" ${last && last.decision === k ? "checked" : ""}> ${esc(l)}</label>`).join("")}</div>
+        <div class="row"><div><label class="f" for="rrel">Relevance</label><select id="rrel">${["", "high", "moderate", "low", "none"].map(k =>
+          `<option value="${k}" ${last && last.relevance === k ? "selected" : ""}>${k || "(not set)"}</option>`).join("")}</select></div>
+          <div><label class="f" for="rsens">Sensitivity (hold Ctrl to pick several)</label><select id="rsens" multiple size="4">${SENS.map(k =>
+          `<option value="${k}" ${last && (last.sensitivity || []).includes(k) ? "selected" : ""}>${k.replace(/_/g, " ")}</option>`).join("")}</select></div></div>
+        <label class="f" for="rnote">Review note</label><textarea id="rnote">${esc(last ? last.note : "")}</textarea>
+      </fieldset></form>
+      ${f.history.length ? `<h3>History</h3><ul class="muted">${f.history.map(h => `<li>${esc(h.at)} · ${esc(h.reviewer || "anonymous")} · ${esc(labelDecision(h.decision))}${h.note ? ` — ${esc(h.note)}` : ""}</li>`).join("")}</ul>` : ""}
+    </div>
+    <div class="df"><span class="muted">Machine suggestions are not final decisions</span><span id="savemsg" class="muted"></span>
+      <button class="btn primary" id="save">Save review</button></div>`;
+  dr.hidden = false; $("#scrim").hidden = false;
+  $("#dclose").onclick = closeDrawer;
+  $("#dprev").onclick = () => openFile(i - 1);
+  $("#dnext").onclick = () => openFile(i + 1);
+  $("#save").onclick = async () => {
+    const dec = (document.querySelector("input[name=dec]:checked") || {}).value;
+    if (!dec) { $("#savemsg").textContent = "Choose a decision first."; return; }
+    try {
+      await api(`/api/runs/${runPath(run)}/decisions`, {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({file_uid: it.file_uid, decision: dec, relevance: $("#rrel").value,
+          sensitivity: [...$("#rsens").selectedOptions].map(o => o.value), note: $("#rnote").value, reviewer: reviewer(), ui: "app"})});
+      it.decision = dec;
+      $("#savemsg").textContent = "Saved.";
+      if (i < items.length - 1) setTimeout(() => openFile(i + 1), 350);
+    } catch (e) { $("#savemsg").textContent = e.message; }
+  };
+}
+
+/* --------------------------------------------------------------------- export */
+async function viewExport(main, args) {
+  const run = await pickRun(args.join("/"));
+  if (!run) { main.innerHTML = `<h2>Export review results</h2><p class="lead">No runs yet.</p>`; return; }
+  const d = await api(`/api/runs/${runPath(run)}/dashboard`);
+  const jobId = run.startsWith("live/") ? run.split("/")[1] : null;
+  const exportsList = jobId && S.config.live ? await api(`/api/app/jobs/${enc(jobId)}/exports`).catch(() => []) : [];
+  const base = `${apiRoot()}/runs/${runPath(run)}`;
+  main.innerHTML = `<div class="steps"><div>Intake</div><div>Processing</div><div>Content review</div><div class="on">Export review results</div></div>
+    <h2>Export review results</h2>${runSelect(run)}
+    <div class="grid2"><div class="card"><h3>${esc(d.brief.title || d.brief.id || run)}</h3>
+      <p><b>${d.review.decided}</b> of ${d.total} files have a decision; ${d.review.open} still use the system's suggestion only.</p>
+      <p class="muted">The bundle holds: the file list with the system's suggestions and the latest human decision for every file,
+        the run report, the restricted and personal-identifier lists, redacted copies, the full decision history and the intake.</p>
+      <div class="btns"><a class="btn primary" id="dl" href="${base}/bundle.zip?by=${enc(reviewer())}">Download results (.zip)</a>
+        <a class="btn" href="${base}/export.csv">Decisions only (.csv)</a></div>
+      ${d.review.open ? `<p class="muted">You can export at any time. Files without a decision are exported with the system's suggestion and an empty decision.</p>` : ""}</div>
+      <div class="card"><h3>Completed exports</h3>${exportsList.length ? `<ul class="muted">${exportsList.slice().reverse().map(x =>
+        `<li>${esc(x.at.replace("T", " ").slice(0, 16))} · ${esc(x.by || "anonymous")} · ${x.files.length} files</li>`).join("")}</ul>` : "<p class='muted'>None yet.</p>"}</div></div>`;
+  bindRunSelect("export");
+  $("#dl").onclick = () => setTimeout(() => viewExport(main, [run]), 1200);
+}
+
+boot();

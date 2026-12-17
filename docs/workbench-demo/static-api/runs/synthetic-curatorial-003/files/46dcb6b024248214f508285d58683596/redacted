@@ -1,0 +1,1 @@
+{"level": "reading_room", "text": "[export]\nhost=cms.harlanmuseum.example.edu\nuser=export_bot\npassword=[CREDENTIAL REDACTED]\nschedule=02:00\n[paths]\nout=S:\\Collections\\exports\n"}
