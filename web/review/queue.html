@@ -29,8 +29,15 @@ async function load() {
   localStorage.setItem("run", state.run);
   document.querySelector("[data-testid=export]").href = `/api/runs/${encodeURIComponent(state.run)}/export.csv`;
   const f = filters[document.querySelector("[data-testid=queue-filter]").value]();
-  const qs = new URLSearchParams({ ...f, limit: 2000 });
-  items = (await api(`/api/runs/${encodeURIComponent(state.run)}/files?${qs}`)).items; i = 0; show();
+  // Page through the whole view: the API caps a page at 2,000 (review R15).
+  const all = [];
+  for (let off = 0; ; ) {
+    const qs = new URLSearchParams({ ...f, limit: 2000, offset: off });
+    const page = await api(`/api/runs/${encodeURIComponent(state.run)}/files?${qs}`);
+    all.push(...page.items); off += page.items.length;
+    if (!page.items.length || off >= page.total) break;
+  }
+  items = all; i = 0; show();
 }
 async function show() {
   const p = document.querySelector("[data-testid=queue-progress]");

@@ -346,6 +346,46 @@ ENRICH_SCHEMA = {
     "required": ["title", "description", "confidence"],
 }
 
+def _as_text(x) -> str:
+    """A model's value as plain text: dicts and lists flattened to their values."""
+    if x is None:
+        return ""
+    if isinstance(x, str):
+        return x
+    if isinstance(x, dict):
+        return " ".join(_as_text(v) for v in x.values()).strip()
+    if isinstance(x, (list, tuple)):
+        return " ".join(_as_text(v) for v in x).strip()
+    return str(x)
+
+
+def coerce_output(parsed):
+    """Bring a model reply into ENRICH_SCHEMA's types. Models without schema-
+    constrained decoding (older Ollama in json mode) return subjects as objects,
+    confidence as text and so on; downstream code assumes the schema. Returns
+    None if there is nothing usable."""
+    if not isinstance(parsed, dict):
+        return None
+    out = {}
+    for k, spec in ENRICH_SCHEMA["properties"].items():
+        if k not in parsed:
+            continue
+        v = parsed[k]
+        if spec["type"] == "string":
+            out[k] = _as_text(v)
+        elif spec["type"] == "array":
+            items = v if isinstance(v, (list, tuple)) else [v]
+            out[k] = [t for t in (_as_text(i) for i in items) if t]
+        elif spec["type"] == "number":
+            try:
+                out[k] = float(v)
+            except (TypeError, ValueError):
+                out[k] = None
+        elif spec["type"] == "boolean":
+            out[k] = v if isinstance(v, bool) else str(v).strip().lower() in ("true", "yes", "1")
+    return out
+
+
 SYSTEM_TEXT = ("You describe one file for an archivist or researcher. Use only what the text says. "
                "Never invent names, dates or events. If the text does not support a description, "
                "say so and set uncertain to true. sensitive_category is one of: human_remains, "
@@ -389,7 +429,7 @@ def select_for_model(records: list[dict], budget: float, triage_rows: dict | Non
 
 def enrich(records: list[dict], models, rows_by_uid: dict, *, context: str = "",
            budget: float = 0.15, triage_rows: dict | None = None,
-           text_by_uid: dict | None = None) -> dict:
+           text_by_uid: dict | None = None, use_path_cues: bool = True) -> dict:
     """Spend the model budget on the records that asked for it. No-op offline."""
     if models is None or models.offline:
         return {"called": 0, "reason": "offline profile; deterministic layer only"}
@@ -401,13 +441,21 @@ def enrich(records: list[dict], models, rows_by_uid: dict, *, context: str = "",
         if not models.has(role):
             continue
         b = models.backend(role)
-        user = (f"Collection context: {context[:1500]}\n\nFile: {rec['path']}\n"
-                f"What the deterministic pass found: title={rec['title']!r}; keywords={rec['keywords']}.")
+        if use_path_cues:
+            user = (f"Collection context: {context[:1500]}\n\nFile: {rec['path']}\n"
+                    f"What the deterministic pass found: title={rec['title']!r}; keywords={rec['keywords']}.")
+        else:
+            # With path cues off, the model must not see the name either: the
+            # title and keywords of an unread file come from its path, so they
+            # would leak exactly what --no-path-cues is meant to hide.
+            user = (f"Collection context: {context[:1500]}\n\n"
+                    f"File: one {rec.get('extension') or 'unknown'} file; its name is withheld.")
         if not is_image:
             user += f"\n\n--- extracted text ---\n{(text_by_uid or {}).get(rec['file_uid'], '')[:6000]}"
         parsed, tel = b.describe(SYSTEM_IMAGE if is_image else SYSTEM_TEXT, user,
                                  image_path=rows_by_uid[rec["file_uid"]]["path_raw"] if is_image else None,
                                  schema=ENRICH_SCHEMA)
+        parsed = coerce_output(parsed)
         rec["model"] = {"output": parsed, "telemetry": {k: tel.get(k) for k in ("backend", "model", "seconds", "attempts", "error")}}
         n += 1
     return {"called": n, "selected": len(picked), "backends": models.report()}

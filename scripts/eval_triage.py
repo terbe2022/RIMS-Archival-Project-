@@ -51,6 +51,7 @@ def score(run: dict, labels: list) -> dict:
     so other tools (the review server) can reuse the same rules."""
     m = Counter()
     lost, missed_restrict, false_restrict, wrong_excl, nonsens_restrict = [], [], [], [], []
+    unmatched, lookalike_fp = [], []
     conf = defaultdict(Counter)
     for lab in labels:
         if "::" in lab["path"]:
@@ -58,7 +59,16 @@ def score(run: dict, labels: list) -> dict:
         key = lab["path"].split("/", 1)[1] if "/" in lab["path"] else lab["path"]
         t = run.get(key)
         if t is None:
+            # A labelled file the run never produced is not neutral: if it was high
+            # relevance it is lost, and if it needed restricting the restriction was
+            # missed (review R16, 2026-12-15).
             m["unmatched"] += 1
+            unmatched.append((key, lab["relevance"], lab["expected_action"]))
+            if lab["relevance"] == "high":
+                lost.append((key, "missing from run", ""))
+            if lab["expected_action"] == "restrict_sensitive":
+                m["restrict_expected"] += 1
+                missed_restrict.append((key, "missing from run", ""))
             continue
         m["scored"] += 1
         exp, rel, bucket = lab["expected_action"], lab["relevance"], t["bucket"]
@@ -89,8 +99,19 @@ def score(run: dict, labels: list) -> dict:
         if bucket == "unread":
             m["unread"] += 1
         if "content_warning" in (lab.get("tags") or []):
+            # LABEL_SCHEMA: content_warning means open with a harmful-content statement.
+            # Restricting it is over-restriction, not a hit, unless the label also
+            # requires restriction (review R17).
             m["warn_expected"] += 1
-            m["warn_hit"] += t["access"] in ("warn", "restricted")
+            if t["access"] == "warn" or (is_r and exp == "restrict_sensitive"):
+                m["warn_hit"] += 1
+            elif is_r:
+                m["warn_over_restricted"] += 1
+        if "lookalike" in (lab.get("tags") or []):
+            m["lookalike"] += 1
+            if t["access"] in ("restricted", "warn"):
+                lookalike_fp.append((key, t["access"], "; ".join(t["access_why"]) if isinstance(t["access_why"], list)
+                                     else str(t["access_why"])[:100]))
         if exp == "exclude_system_file":
             m["sys_expected"] += 1
             m["sys_hit"] += bucket == "exclude_system"
@@ -121,6 +142,8 @@ def score(run: dict, labels: list) -> dict:
         "restrict_precision": round(rp, 3),
         "restrict_expected": m["restrict_expected"],
         "warning_recall": round(m["warn_hit"] / max(1, m["warn_expected"]), 3) if m["warn_expected"] else None,
+        "warning_over_restricted": m["warn_over_restricted"],
+        "lookalike_false_positives": pct(len(lookalike_fp), m["lookalike"]),
         "system_recall": pct(m["sys_hit"], m["sys_expected"]),
         "duplicate_recall": pct(m["dup_hit"], m["dup_expected"]),
         "near_duplicate_recall": pct(m["near_hit"], m["near_expected"]),
@@ -136,8 +159,39 @@ def score(run: dict, labels: list) -> dict:
         "relevance_x_bucket": {k: dict(v) for k, v in conf.items()},
     }
     metrics["issues"] = {"lost": lost, "missed_restrict": missed_restrict,
-                         "restricted_not_sensitive": nonsens_restrict, "wrongly_excluded": wrong_excl}
+                         "restricted_not_sensitive": nonsens_restrict, "wrongly_excluded": wrong_excl,
+                         "lookalike_false_positive": lookalike_fp, "unmatched": unmatched}
     return metrics
+
+
+def label_key(path: str) -> str:
+    """Label paths start with the corpus folder; run paths do not."""
+    return path.split("/", 1)[1] if "/" in path else path
+
+
+def score_reviewers(labels: list, decisions: dict) -> dict:
+    """Reviewer decisions (file_uid -> latest entry) against the key, with the same
+    rules the pipeline is held to in score() (review R18):
+      missed_restrict   restrict_sensitive needs 'restrict'; 'redact' is a miss, as access=redact is for the pipeline
+      lost_high         high relevance left or excluded; only an exact duplicate may be excluded
+      restricted_not_sensitive  'restrict' on a file the key gives no sensitivity"""
+    by_key = {label_key(l["path"]): l for l in labels if "::" not in l["path"]}
+    rev = {"decided_with_key": 0, "missed_restrict": [], "lost_high": [], "restricted_not_sensitive": []}
+    for u, d in decisions.items():
+        lab = by_key.get(d["path"])
+        if not lab:
+            continue
+        rev["decided_with_key"] += 1
+        item = {"file_uid": u, "path": d["path"], "detail": f"{d['decision']} by {d.get('reviewer') or '?'}"}
+        sens = [x for x in (lab.get("sensitivity") or []) if x and x != "none"]
+        if lab["expected_action"] == "restrict_sensitive" and d["decision"] != "restrict":
+            rev["missed_restrict"].append(item)
+        if lab["relevance"] == "high" and d["decision"] in ("leave", "exclude") \
+                and not (lab["expected_action"] == "exclude_duplicate" and d["decision"] == "exclude"):
+            rev["lost_high"].append(item)
+        if d["decision"] == "restrict" and not sens:
+            rev["restricted_not_sensitive"].append(item)
+    return rev
 
 
 def main() -> int:
@@ -162,7 +216,9 @@ def main() -> int:
             print("  " + rel.ljust(9) + "".join(str(conf[rel].get(b, 0)).rjust(13) for b in buckets))
     for title, items in (("LOST (high relevance, not kept)", lost), ("MISSED RESTRICT", missed_restrict),
                          ("RESTRICTED, LABEL SAYS NOT SENSITIVE", nonsens_restrict),
-                         ("WRONGLY EXCLUDED", wrong_excl)):
+                         ("WRONGLY EXCLUDED", wrong_excl),
+                         ("LOOKALIKE FLAGGED", issues["lookalike_false_positive"]),
+                         ("LABELLED BUT MISSING FROM RUN", issues["unmatched"])):
         if items:
             print(f"\n{title}: {len(items)}")
             for it in items[:12]:

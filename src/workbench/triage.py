@@ -52,12 +52,41 @@ KEEP = {"keep_core", "keep_context", "restricted", "keep_with_warning", "redact_
 
 DOC_NAMES = re.compile(r"^(readme|read_me|codebook|data[_ -]?dictionary|metadata|manifest|license|"
                        r"notes|about|index|contents|inventory|key|legend|methods|protocol)\b", re.I)
+# Zero-byte files with these extensions are expected to hold content. Empty,
+# they can be evidence of lost or corrupted material, so a person sees them
+# (policy 2026-12-15). Zero-byte files without a content extension (.keep,
+# lock markers, extensionless placeholders) stay excluded as system files.
 DATA_EXT = {"csv", "tsv", "xlsx", "xls", "json", "nc", "fits", "las", "sav", "dta", "mat", "h5",
             "hdf5", "sqlite", "mdb", "accdb", "parquet", "txt", "dat", "jpg", "tif", "tiff", "png", "wav"}
+DOC_EXT = {"doc", "docx", "pdf", "rtf", "odt", "ppt", "pptx", "odp", "ods", "md", "html", "htm", "xml",
+           "eml", "msg", "mbox", "pst", "zip", "jpeg", "gif", "bmp", "heic", "mp3", "mp4", "mov", "avi"}
+EMPTY_REVIEW_EXT = DATA_EXT | DOC_EXT
 
 
 def _folder(p: str) -> str:
     return str(PurePosixPath(p).parent)
+
+
+# The categories the model is asked to choose from (semantic.SYSTEM_TEXT/IMAGE).
+# A reply outside this list ("history", "violent or disturbing content") is not
+# a decision the policy can apply: the file goes to a person instead of being
+# restricted or opened on a guess (2026-12-15).
+MODEL_CATEGORIES = {"human_remains", "indigenous_cultural", "racialized_content", "hate_symbol",
+                    "graphic_violence", "nudity", "medical", "student_record", "personnel",
+                    "personal_identifiers", "none"}
+
+
+
+
+def _model_read(rec: dict) -> bool:
+    """True if a model returned a usable description of this file."""
+    m = rec.get("model") or {}
+    out = m.get("output") or {}
+    return bool(out.get("description")) and not (m.get("telemetry") or {}).get("error")
+
+
+def model_category(model: dict) -> str:
+    return re.sub(r"[\s-]+", "_", str(model.get("sensitive_category") or "").strip().lower())
 
 
 def access_for(rec: dict, policy: dict) -> tuple[str, list[str]]:
@@ -80,8 +109,8 @@ def access_for(rec: dict, policy: dict) -> tuple[str, list[str]]:
         level = "restrict"
         why.append("form containing personal identifiers → restrict")
     model = (rec.get("model") or {}).get("output") or {}
-    mcat = str(model.get("sensitive_category") or "").strip().lower()
-    if mcat and mcat != "none" and not model.get("uncertain"):
+    mcat = model_category(model)
+    if mcat and mcat != "none" and mcat in MODEL_CATEGORIES and not model.get("uncertain"):
         act = policy.get(mcat, "restrict")
         if rank.get(act, 3) > rank[level]:
             level = act
@@ -98,7 +127,21 @@ EXT_WORDS = {"mdb": "database catalog", "accdb": "database catalog", "sqlite": "
              "las": "survey data lidar", "nc": "data", "fits": "data image", "dxf": "drawing plan map",
              "pst": "email archive correspondence", "msg": "email correspondence", "wav": "audio recording oral history",
              "csv": "data table", "xlsx": "spreadsheet data", "pdf": "document report", "jpg": "image photograph",
-             "png": "image", "tif": "image photograph scan"}
+             "png": "image", "tif": "image photograph scan",
+             # Formats whose genre the criteria name directly (2026-12-15).
+             "ppt": "slides presentation talk", "pptx": "slides presentation talk",
+             "key": "slides presentation talk", "odp": "slides presentation talk",
+             "doc": "document text", "docx": "document text", "odt": "document text", "rtf": "document text",
+             "txt": "document text", "tex": "document text manuscript"}
+
+# Words in a file name that say it is one version of a written work.
+_DRAFT_CUE = re.compile(r"(^|[^a-z])(draft|revised|revision|rev\d|v\d+[a-z]?|final[_ -]?final|redline|tracked|edits)([^a-z]|$)", re.I)
+_PROSE_EXT = {"doc", "docx", "odt", "rtf", "txt", "tex", "md", "pages", "wpd"}
+
+# Nouns that describe any file at all. In a criterion like "Accession files"
+# only "accession" says what to keep; requiring "files" in the file's own text
+# made such criteria unmatchable (2026-12-15).
+_GENERIC_STEMS = {"fil", "file", "record", "docume", "materi", "paper", "item"}
 
 _SUFFIX = re.compile(r"(?:ies|es|s)$")
 
@@ -131,7 +174,7 @@ def _stems(text: str) -> set[str]:
     return {_stem(w) for w in relevance._tokens(text)}
 
 
-def _coverage(criterion_stems: set[str], file_stems: set[str]) -> float:
+def _coverage(criterion_stems: set[str], file_stems: set[str], relax_generic: bool = True) -> float:
     """
     Share of a criterion's words the file has. Complements the capped-overlap
     score in relevance.py, which needs six matching words and so cannot reward
@@ -140,7 +183,17 @@ def _coverage(criterion_stems: set[str], file_stems: set[str]) -> float:
     """
     if not criterion_stems:
         return 0.0
+    # Only keep-criteria are relaxed, and only by adding: a generic noun
+    # ("files", "records") counts as present in every file, but at least one
+    # specific word must still match, so a criterion no longer matches on
+    # generic words alone (that had kept a fantasy-football spreadsheet as
+    # "records documenting her career"). Exclusions are not relaxed: "household records" must not drop
+    # a file on "household" alone.
     hit = len(criterion_stems & file_stems)
+    if relax_generic:
+        if not (criterion_stems - _GENERIC_STEMS) & file_stems:
+            return 0.0
+        hit += len((criterion_stems & _GENERIC_STEMS) - file_stems)
     if hit < min(2, len(criterion_stems)):
         return 0.0
     return hit / len(criterion_stems)
@@ -163,7 +216,10 @@ def score(rows: list[dict], records: list[dict], brief: Brief, use_embeddings: b
     for row in rows:
         rec = rec_by[row["file_uid"]]
         model = (rec.get("model") or {}).get("output") or {}
-        kind = f"{LANE_WORDS.get(rec.get('lane') or '', '')} {EXT_WORDS.get(rec.get('extension') or '', '')}"
+        ext = (rec.get("extension") or "").lower()
+        kind = f"{LANE_WORDS.get(rec.get('lane') or '', '')} {EXT_WORDS.get(ext, '')}"
+        if ext in _PROSE_EXT and _DRAFT_CUE.search(rec["path"].rsplit("/", 1)[-1]):
+            kind += " draft version manuscript"
         row["s04_summary"] = rec["title"]
         row["s04_description"] = " ".join(x for x in (rec["summary"], model.get("description") or "", kind) if x)
         row["s02_keywords"] = rec["keywords"] + [c["category"].replace("_", " ") for c in rec["categories"]] \
@@ -175,7 +231,7 @@ def score(rows: list[dict], records: list[dict], brief: Brief, use_embeddings: b
         for c, cs in crit:
             if c.polarity not in best or len(cs) > 12 or len(cs) < 2:
                 continue
-            v = _coverage(cs, fstems)
+            v = _coverage(cs, fstems, relax_generic=(c.polarity == "retain"))
             if v > best[c.polarity][0]:
                 best[c.polarity] = (v, c)
         rv, rc = best["retain"]
@@ -196,6 +252,11 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
            text_by_uid: dict | None = None) -> list[dict]:
     policy = brief.effective_policy()
     by_uid = {r["file_uid"]: r for r in records}
+    # Copies whose keeper is itself excluded as a system file are not excluded
+    # as duplicates: otherwise every copy can leave the kept set (review R5).
+    sys_excluded = {r["file_uid"] for r in records
+                    if (r["structural_exclusion"] and r["structural_exclusion"] != "near_duplicate_image")
+                    or r["handler"] == "system"}
     results = []
     for row in rows:
         rec = by_uid[row["file_uid"]]
@@ -209,13 +270,17 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
         access, awhy = access_for(rec, policy)
         t["access"], t["access_why"] = access, awhy
 
-        if rec["structural_exclusion"] and rec["structural_exclusion"] != "near_duplicate_image":
+        if rec["structural_exclusion"] == "zero_byte" and (rec["extension"] or "").lower() in EMPTY_REVIEW_EXT:
+            t["bucket"] = "review"
+            t["why"] = "empty file where content was expected; may be evidence of lost or corrupted material"
+            t["flags"] += ["empty_file", "route_human"]
+        elif rec["structural_exclusion"] and rec["structural_exclusion"] != "near_duplicate_image":
             t["bucket"], t["why"] = "exclude_system", f"structural exclusion: {rec['structural_exclusion']}"
             t["band"] = "none"
         elif rec["handler"] == "system":
             t["bucket"], t["why"] = "exclude_system", "operating-system or application file"
             t["band"] = "none"
-        elif rec["duplicate_of"] and not rec.get("near_duplicate_of"):
+        elif rec["duplicate_of"] and not rec.get("near_duplicate_of") and rec["duplicate_of"] not in sys_excluded:
             t["bucket"], t["why"] = "exclude_duplicate", f"exact copy of {rec['duplicate_of']}"
             t["band"] = "none"
         elif access == "restricted":
@@ -238,6 +303,24 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
             t["why"] = t["relevance_why"] if band == "mid" else \
                 "weak sensitivity cue: " + "; ".join(f"{s['category']} ({s['evidence'][:80]})"
                                                     for s in rec["sensitivity"] if s["strength"] == "weak")
+        elif rec["needs"] == "expand":
+            # An unopened or partly listed container (PST, mbox, ZIP) is never
+            # dismissed before expansion, even when its name or listing matches a
+            # drop criterion: what it holds is unknown. Stricter access decisions
+            # above still win (review R7; follow-up from PR #105; policy 2026-12-15).
+            t["bucket"] = "unread"
+            t["why"] = "container not expanded yet; contents must be read before a decision"
+            if "drop criterion" in t["relevance_why"] or "exclusion criterion" in t["relevance_why"]:
+                t["why"] += f" (its name or listing matches: {t['relevance_why']})"
+            t["flags"].append("needs_expand")
+        elif _model_read(rec) and band == "low":
+            # A model has looked at it, so it is no longer "unread". But a
+            # model's own description is not enough to call a file low value:
+            # on 004, 23 sensitive images were described as harmless and would
+            # have dropped out unseen. A person decides (2026-12-15).
+            t["bucket"] = "review"
+            t["why"] = f"described by {(rec['model'].get('telemetry') or {}).get('model', 'a model')}, nothing in the form matched; a person decides"
+            t["flags"] += ["model_read_low_match", "route_human"]
         elif rec["understood"] in ("metadata_only", "none") and rec["needs"] in ("vision", "ocr", "asr") \
                 and "drop criterion" not in t["relevance_why"] and "exclusion criterion" not in t["relevance_why"]:
             t["bucket"] = "unread"
@@ -251,6 +334,23 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
             t["flags"].append("route_human")
         if rec["needs"] == "expand":
             t["flags"].append("expand_container")
+        if rec["duplicate_of"] and rec["duplicate_of"] in sys_excluded:
+            t["flags"].append("copy_of_excluded_file")
+        if row.get("s01_path_collision"):
+            # Another file normalises to the same path. Keys are kept distinct (R6);
+            # a person confirms which is which before either is left out.
+            t["flags"].append("path_collision")
+            if t["bucket"] == "low_value":
+                t["bucket"] = "review"
+                t["why"] = "another file has the same name once whitespace and Unicode form are normalised"
+                t["flags"].append("route_human")
+        mcat = model_category((rec.get("model") or {}).get("output") or {})
+        if mcat and mcat not in MODEL_CATEGORIES:
+            t["flags"].append("model_category_unrecognised")
+            if t["bucket"] in ("low_value", "unread"):
+                t["bucket"] = "review"
+                t["why"] = f"model gave a sensitivity label outside the list ({mcat}); a person decides"
+                t["flags"].append("route_human")
         if rec["pii"].get("contains_pii"):
             t["flags"].append("contains_pii")
         if rec["pii"].get("form_with_pii"):
@@ -260,6 +360,13 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
     if brief.keep_context:
         symmetry(results, records, text_by_uid or {})
     return results
+
+
+def _is_below(folder: str, ancestor: str) -> bool:
+    """True if folder sits strictly inside ancestor. The accession root is '.'."""
+    if ancestor in (".", ""):
+        return folder not in (".", "")
+    return folder.startswith(ancestor + "/")
 
 
 def symmetry(results: list[dict], records: list[dict], text_by_uid: dict) -> dict:
@@ -292,7 +399,7 @@ def symmetry(results: list[dict], records: list[dict], text_by_uid: dict) -> dic
     for folder, members in by_folder.items():
         kept_data = [m for m in members if m["bucket"] in KEEP
                      and (rec_by[m["file_uid"]]["extension"] or "") in DATA_EXT]
-        child_kept = [t for t in kept if t["folder"].startswith(folder + "/")]
+        child_kept = [t for t in kept if _is_below(t["folder"], folder)]
         if not kept_data and not child_kept:
             continue
         src = (kept_data or child_kept)[0]
@@ -300,18 +407,35 @@ def symmetry(results: list[dict], records: list[dict], text_by_uid: dict) -> dic
             if DOC_NAMES.match(PurePosixPath(m["path"]).name):
                 pull(m, "documents", src, f"explains kept material such as {PurePosixPath(src['path']).name}")
     # referenced: a kept file's text names another file
-    names = {}
+    names = defaultdict(list)
     for t in results:
         stem = PurePosixPath(t["path"]).stem
         if len(stem) >= 6:
-            names[stem.lower()] = t
+            names[stem.lower()].append(t)
     for k in kept:
         text = (text_by_uid.get(k["file_uid"]) or "").lower()
         if not text:
             continue
-        for stem, t in names.items():
-            if t is not k and stem in text:
-                pull(t, "referenced", k, f"named in kept file {PurePosixPath(k['path']).name}")
+        for stem, cands in names.items():
+            cands = [t for t in cands if t is not k]
+            if not cands or stem not in text:
+                continue
+            # Several files share the stem: prefer the referencing file's own folder,
+            # then its subfolders. If it is still ambiguous, a person decides (R9).
+            local = [t for t in cands if t["folder"] == k["folder"]] or \
+                    [t for t in cands if _is_below(t["folder"], k["folder"])]
+            pick = local if local else cands
+            if len(pick) == 1 or local:
+                for t in pick:
+                    pull(t, "referenced", k, f"named in kept file {PurePosixPath(k['path']).name}")
+            else:
+                for t in pick:
+                    if t["bucket"] == "low_value":
+                        t["bucket"], t["pulled_in_by"] = "review", k["path"]
+                        t["why"] = (f"[referenced] '{stem}' named in kept file {PurePosixPath(k['path']).name}, "
+                                    f"but {len(pick)} files share that name; a person should pick")
+                        t["flags"].append("ambiguous_reference")
+                        counts["ambiguous"] += 1
     # folder: a folder substantially made of kept material carries its neighbours
     for folder, members in by_folder.items():
         readable = [m for m in members if m["bucket"] not in ("exclude_system", "exclude_duplicate")]

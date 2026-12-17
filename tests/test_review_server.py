@@ -223,3 +223,124 @@ def test_score_without_answer_key_is_404(server, tmp_path):
     with pytest.raises(urllib.error.HTTPError) as e:
         get(base, "/api/runs/demo/score")
     assert e.value.code == 404
+
+
+# ---------------------------------------------------- review findings, 2026-12-15 --
+def raw_post(base, path, data: bytes, headers=None):
+    req = urllib.request.Request(base + path, data=data, method="POST",
+                                 headers={"Content-Type": "application/json", **(headers or {})})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def test_r1_run_without_root_serves_nothing(server):
+    base, run = server
+    meta = json.loads((run / "run.json").read_text(encoding="utf-8"))
+    meta.pop("root")
+    (run / "run.json").write_text(json.dumps(meta), encoding="utf-8")
+    (run / "triage.csv").touch()                       # new mtime: cache reloads
+    with pytest.raises(urllib.error.HTTPError) as e:
+        get(base, "/api/runs/demo/files/u1/content")
+    assert e.value.code == 404
+
+
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="symlinks need privileges on Windows")
+def test_r1_redacted_symlink_outside_level_refused(server, tmp_path):
+    base, run = server
+    outside = tmp_path / "outside.txt"
+    outside.write_text("SECRET", encoding="utf-8")
+    target = run / "redacted" / "reading_room" / "B" / "form.docx.txt"
+    target.unlink()
+    target.symlink_to(outside)
+    with pytest.raises(urllib.error.HTTPError) as e:
+        get(base, "/api/runs/demo/files/u3/redacted")
+    assert e.value.code == 404
+
+
+@pytest.mark.parametrize("body", [
+    b"[1, 2]",                                                             # not an object
+    json.dumps({"file_uid": "u1", "decision": "keep", "sensitivity": {"medical": True}}).encode(),
+    json.dumps({"file_uid": "u1", "decision": "keep", "note": ["x"]}).encode(),
+    json.dumps({"file_uid": "u1", "decision": "keep", "relevance": 3}).encode(),
+    b"\xff\xfe not utf8",
+])
+def test_r2_malformed_bodies_get_400_and_leave_log_alone(server, body):
+    base, run = server
+    code, resp = raw_post(base, "/api/runs/demo/decisions", body)
+    assert code == 400 and "error" in resp
+    assert not (run / "decisions.jsonl").exists()
+
+
+def test_r2_bad_content_length_is_400(server):
+    base, _ = server
+    import http.client
+    host, port = base.replace("http://", "").split(":")
+    c = http.client.HTTPConnection(host, int(port), timeout=5)
+    c.putrequest("POST", "/api/runs/demo/decisions")
+    c.putheader("Content-Length", "abc")
+    c.endheaders()
+    assert c.getresponse().status == 400
+
+
+@pytest.mark.parametrize("tail", ['{"file_uid": "u1", "deci', '{"file_uid": "u2", "decision": "keep"}'])
+def test_r3_record_after_torn_tail_survives(server, tail):
+    base, run = server
+    (run / "decisions.jsonl").write_text(tail, encoding="utf-8")         # no trailing newline
+    code, _ = post(base, "/api/runs/demo/decisions", {"file_uid": "u1", "decision": "restrict", "reviewer": "qa"})
+    assert code == 201
+    dec = j(base, "/api/runs/demo/decisions")
+    assert dec["u1"]["decision"] == "restrict"
+    if "u2" in tail:
+        assert dec["u2"]["decision"] == "keep"        # a complete record missing only its newline is kept too
+    else:
+        assert j(base, "/api/runs/demo/summary")["log_bad_lines"] == 1
+    assert tail in (run / "decisions.jsonl").read_text(encoding="utf-8")   # torn bytes kept for audit
+
+
+@pytest.mark.parametrize("host", ["", "0.0.0.0", "10.1.2.3"])
+def test_r4_non_loopback_bind_refused(tmp_path, host):
+    with pytest.raises(ValueError):
+        rs.serve(tmp_path, 0, host=host)
+
+
+def test_r13_labels_carry_forward_when_screen_has_no_label_fields(server):
+    base, _ = server
+    post(base, "/api/runs/demo/decisions", {"file_uid": "u1", "decision": "keep", "relevance": "high",
+                                            "sensitivity": ["medical"], "reviewer": "qa", "ui": "workbench"})
+    post(base, "/api/runs/demo/decisions", {"file_uid": "u1", "decision": "restrict", "reviewer": "qa", "ui": "queue"})
+    d = j(base, "/api/runs/demo/decisions")["u1"]
+    assert d["decision"] == "restrict" and d["relevance"] == "high" and d["sensitivity"] == ["medical"]
+    export = get(base, "/api/runs/demo/export.csv")[2].decode()
+    assert "restrict,high,medical" in export
+    # an explicit clear still clears
+    post(base, "/api/runs/demo/decisions", {"file_uid": "u1", "decision": "restrict", "relevance": "",
+                                            "sensitivity": [], "reviewer": "qa"})
+    d = j(base, "/api/runs/demo/decisions")["u1"]
+    assert d["relevance"] == "" and d["sensitivity"] == []
+
+
+def test_r14_registry_is_consistent():
+    import re
+    feats = json.loads((REPO / "web" / "review" / "features.json").read_text(encoding="utf-8"))
+    js = (REPO / "web" / "review" / "app.js").read_text(encoding="utf-8")
+    block = js[js.index("export const PANELS = {"):js.index("\n};", js.index("export const PANELS = {"))]
+    renderers = re.findall(r"^  (\w+)\(f", block, re.M)
+    ids = [p["id"] for p in feats["panels"]]
+    assert len(ids) == len(set(ids)), "duplicate panel id in features.json"
+    assert len(renderers) == len(set(renderers)), "duplicate renderer in app.js"
+    assert set(ids) == set(renderers), f"registry and renderers differ: {set(ids) ^ set(renderers)}"
+    assert "renderPanel(" in js and "panel-error" in js      # an unknown panel shows an error, not a broken card
+
+
+def test_r19_answer_key_found_by_accession_id(server, tmp_path):
+    base, run = server
+    newrun = tmp_path / "runs" / "acc_short_name"
+    run.rename(newrun)
+    meta = json.loads((newrun / "run.json").read_text(encoding="utf-8"))
+    meta["brief"]["id"] = "demo"                       # the key lives under labels/demo
+    (newrun / "run.json").write_text(json.dumps(meta), encoding="utf-8")
+    m = j(base, "/api/runs/acc_short_name/score")
+    assert m["scored"] == 3

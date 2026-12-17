@@ -427,7 +427,15 @@ class OllamaBackend(Backend):
         if image_b64:
             payload["images"] = [image_b64]
         if schema:
-            payload["format"] = schema
+            if self.cfg.get("structured_output") == "json_mode":
+                # Ollama before 0.5 accepts only format="json", not a schema. Ask
+                # for JSON and put the schema in the system prompt; the caller
+                # still validates the reply against the schema.
+                payload["format"] = "json"
+                payload["system"] = (system + "\n\nReply with one JSON object that matches this JSON schema:\n"
+                                     + json.dumps(schema))
+            else:
+                payload["format"] = schema
         return _post(f"{self.base}/api/generate", payload).get("response", "")
 
     def vision_canary(self, image_path: str | Path, expect: str) -> dict:

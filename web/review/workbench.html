@@ -23,7 +23,7 @@
 <div class="cols">
   <div data-testid="folders"></div>
   <div><table data-testid="file-list"><thead><tr><th>file</th><th>bucket</th><th>access</th><th>score</th><th>decided</th></tr></thead><tbody></tbody></table>
-       <p data-testid="list-count" class="muted"></p></div>
+       <p data-testid="list-count" class="muted"></p><button data-testid="list-more" hidden>show more</button></div>
   <div data-testid="detail"><p class="muted">Pick a file.</p></div>
 </div>
 <script type="module">
@@ -51,16 +51,24 @@ async function refreshSummary() {
   const s = await api(`/api/runs/${encodeURIComponent(state.run)}/summary`);
   $("summary").textContent = `${s.files} files · ${s.decided} decided` + (s.agreement != null ? ` · ${Math.round(s.agreement * 100)}% agree with pipeline` : "");
 }
-async function loadList() {
-  const qs = new URLSearchParams({ limit: state.features.workbench.page_size });
+let shown = 0;
+const cls = (s) => String(s ?? "").replace(/[^a-z0-9_-]/gi, "");
+// Rows come back a page at a time; "show more" appends the next page (review R15).
+async function loadList(more = false) {
+  if (!more) shown = 0;
+  const qs = new URLSearchParams({ limit: state.features.workbench.page_size, offset: shown });
   for (const [k, t] of [["bucket", "filter-bucket"], ["access", "filter-access"], ["flag", "filter-flag"], ["decided", "filter-decided"], ["q", "filter-q"]])
     if ($(t).value) qs.set(k, $(t).value);
   if (folder) qs.set("folder", folder);
   const r = await api(`/api/runs/${encodeURIComponent(state.run)}/files?${qs}`);
-  $("file-list").querySelector("tbody").innerHTML = r.items.map((x) => `<tr data-uid="${x.file_uid}" class="${x.file_uid === selected ? "sel" : ""}" data-testid="row-${x.file_uid}">
-    <td>${esc(x.path)}<div class="muted">${esc(x.title || "")}</div></td><td><span class="tag b-${x.bucket}">${x.bucket}</span></td>
-    <td>${x.access}</td><td>${(+x.score).toFixed(2)}</td><td>${x.decision || ""}</td></tr>`).join("");
-  $("list-count").textContent = `${r.items.length} of ${r.total} shown`;
+  const html = r.items.map((x) => `<tr data-uid="${esc(x.file_uid)}" class="${x.file_uid === selected ? "sel" : ""}" data-testid="row-${esc(x.file_uid)}">
+    <td>${esc(x.path)}<div class="muted">${esc(x.title || "")}</div></td><td><span class="tag b-${cls(x.bucket)}">${esc(x.bucket)}</span></td>
+    <td>${esc(x.access)}</td><td>${esc((+x.score).toFixed(2))}</td><td>${esc(x.decision || "")}</td></tr>`).join("");
+  const body = $("file-list").querySelector("tbody");
+  if (more) body.insertAdjacentHTML("beforeend", html); else body.innerHTML = html;
+  shown += r.items.length;
+  $("list-count").textContent = `${shown} of ${r.total} shown`;
+  $("list-more").hidden = shown >= r.total;
 }
 async function showScore() {
   selected = null;
@@ -74,9 +82,9 @@ async function showScore() {
     ["near-duplicate recall", m.near_duplicate_recall], ["duplicate recall", m.duplicate_recall], ["system-file recall", m.system_recall],
     ["route-to-person recall", m.route_human_recall], ["wrongly excluded", m.wrongly_excluded], ["waiting for a model", m.unread_waiting_for_model]];
   const list = (title, items, id) => `<h3>${title} (${items.length})</h3>` + (items.length ? `<ul data-testid="${id}">` +
-    items.map((i) => `<li><a href="#" data-jump="${i.file_uid || ""}">${esc(i.path)}</a> <span class="muted">${esc(i.detail)}</span></li>`).join("") + "</ul>" : "");
+    items.map((i) => `<li><a href="#" data-jump="${esc(i.file_uid || "")}">${esc(i.path)}</a> <span class="muted">${esc(i.detail)}</span></li>`).join("") + "</ul>" : "");
   const r = m.reviewers;
-  el.innerHTML = `<h2>Pipeline vs answer key</h2><table data-testid="score-table">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>` +
+  el.innerHTML = `<h2>Pipeline vs answer key</h2><table data-testid="score-table">${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}</table>` +
     list("Lost: high relevance not kept", m.issues.lost, "issues-lost") + list("Missed restrict", m.issues.missed_restrict, "issues-missed") +
     list("Restricted, key says not sensitive", m.issues.restricted_not_sensitive, "issues-over") + list("Wrongly excluded", m.issues.wrongly_excluded, "issues-excl") +
     `<h2>Reviewers vs answer key</h2><p class="muted">${r.decided_with_key} decided files have a key entry.</p>` +
@@ -86,20 +94,23 @@ async function showScore() {
 async function select(uid) {
   selected = uid;
   document.querySelectorAll("tr.sel").forEach((t) => t.classList.remove("sel"));
-  document.querySelector(`tr[data-uid="${uid}"]`)?.classList.add("sel");
+  document.querySelector(`tr[data-uid="${CSS.escape(uid)}"]`)?.classList.add("sel");
   await renderDetail($("detail"), state.run, uid, "workbench");
 }
 const { sel } = await boot();
 sel.onchange = () => { state.run = sel.value; folder = ""; loadRun(); };
-["filter-bucket", "filter-access", "filter-flag", "filter-decided"].forEach((t) => ($(t).onchange = loadList));
-$("filter-q").oninput = () => { clearTimeout(window._q); window._q = setTimeout(loadList, 250); };
+["filter-bucket", "filter-access", "filter-flag", "filter-decided"].forEach((t) => ($(t).onchange = () => loadList()));
+$("filter-q").oninput = () => { clearTimeout(window._q); window._q = setTimeout(() => loadList(), 250); };
+$("list-more").onclick = () => loadList(true);
 $("folders").onclick = (e) => { const f = e.target.closest("[data-folder]"); if (!f) return; folder = f.dataset.folder; loadRun(); };
 $("score-link").onclick = (e) => { e.preventDefault(); showScore(); };
 $("detail").addEventListener("click", (e) => { const a = e.target.closest("[data-jump]"); if (!a) return; e.preventDefault(); if (a.dataset.jump) select(a.dataset.jump); });
 $("file-list").onclick = (e) => { const tr = e.target.closest("tr[data-uid]"); if (tr) select(tr.dataset.uid); };
-wireDecisions($("detail"), () => ({ run: state.run, uid: selected, ui: "workbench" }), async () => {
-  await Promise.all([loadList(), refreshSummary()]);
-  const next = document.querySelector(`tr[data-uid="${selected}"]`)?.nextElementSibling;
+wireDecisions($("detail"), () => ({ ui: "workbench" }), async (saved) => {
+  const cell = document.querySelector(`tr[data-uid="${CSS.escape(saved.file_uid)}"] td:last-child`);
+  if (cell) cell.textContent = saved.decision;
+  await refreshSummary();
+  const next = document.querySelector(`tr[data-uid="${CSS.escape(saved.file_uid)}"]`)?.nextElementSibling;
   if (next) select(next.dataset.uid);
 });
 loadRun();

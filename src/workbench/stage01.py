@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections import defaultdict
 import shutil
 import subprocess
 from datetime import datetime, timezone
@@ -149,11 +150,31 @@ def crawl(root: str | Path, accession: dict, use_siegfried: bool = True) -> list
 
     sf_results = _siegfried(batch) if (use_siegfried and detect_tools()["siegfried"]) else {}
 
+    # Files whose paths normalise to the same string (leading or trailing
+    # whitespace, NFC vs NFD) form a collision group. Every member of a group is
+    # keyed by its exact relative path, which is unique on disk, so no two files
+    # share an identity whatever order they sort in. A member whose exact path is
+    # already normal keeps the key it would have had anyway. All members go to a
+    # person (review R6, 2026-12-15; follow-up from PR #105).
+    groups: dict[str, list[str]] = defaultdict(list)
     for p in batch:
         rel = p.relative_to(root).as_posix()
-        path_norm = M.normalise_path(rel)
+        groups[M.normalise_path(rel)].append(rel)
+    uid_of: dict[str, str] = {}
+    for p in batch:
+        rel = p.relative_to(root).as_posix()
+        norm = M.normalise_path(rel)
+        uid_of[rel] = M.make_uid(acc_uid, rel if len(groups[norm]) > 1 else norm)
+    if len(set(uid_of.values())) != len(uid_of):
+        raise RuntimeError("file_uid collision after exact-path keying; refusing to build a manifest")
+
+    for p in batch:
+        rel = p.relative_to(root).as_posix()
+        norm = M.normalise_path(rel)
+        members = groups[norm]
+        path_norm = rel if len(members) > 1 else norm
         row: dict = {
-            "file_uid": M.make_uid(acc_uid, path_norm),
+            "file_uid": uid_of[rel],
             "accession_uid": acc_uid,
             "record_series": accession["record_series"],
             "record_group": accession.get("record_group"),
@@ -180,6 +201,9 @@ def crawl(root: str | Path, accession: dict, use_siegfried: bool = True) -> list
             "archive_depth": 0,
             "s01_version": STAGE_VERSION,
         }
+        if len(members) > 1:
+            # uids of the other files in the group, so a reviewer can find them
+            row["s01_path_collision"] = ",".join(uid_of[m] for m in members if m != rel)
 
         try:
             st = p.stat()

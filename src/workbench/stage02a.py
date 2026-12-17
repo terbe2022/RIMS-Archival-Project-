@@ -125,20 +125,68 @@ def _canonical_rank(row: dict) -> tuple:
     name = row.get("filename") or ""
     path = (row.get("path_norm") or "").lower()
     return (
+        # A copy that is itself excluded (cache, temp, system folder) must never
+        # be the keeper: the keeper is excluded as a system file and every other
+        # copy as its duplicate, so no copy would survive (review R5, 2026-12-15).
+        1 if row.get("s02_structural_exclusion") else 0,
         1 if _CONFLICT_RE.search(name) else 0,
+        # Prefer a properly named copy: an extension that is present and agrees
+        # with the identified format beats a missing or mismatched one, so
+        # pilot_methods_2008.doc is kept over an extensionless METHODS copy
+        # (policy 2026-12-15). Every other copy still records duplicate_of.
         1 if row.get("s01_ext_mismatch") else 0,
+        1 if not (row.get("extension") or "").strip() else 0,
         # A copy in a holding area (Desktop_dump, Downloads, "to sort") or with
         # a device-generated name (scan0007, IMG_1234) is the stray, not the
         # original: the creator's organised, descriptively named copy wins
         # even when it sits deeper.
         1 if _HOLDING_RE.search(path) else 0,
         1 if _DEVICE_NAME_RE.match(name) else 0,
+        # Prefer the copy filed with other versions of the same document (its
+        # drafts or later revisions in the same folder or below it): that is
+        # the creator's own filing of the document, the others are reference
+        # copies dropped elsewhere (2026-12-15).
+        -int(row.get("_version_family") or 0),
         # Then the oldest copy: the original predates its copies. Unknown
         # dates sort last rather than first.
         str(row.get("mtime") or "9999"),
         row.get("depth", 0),
         row.get("path_norm") or "",
     )
+
+
+_VERSION_WORDS = re.compile(
+    r"^(final|approved|draft|drafts|revised|revision|rev|v\d*[a-z]?|version|copy|old|new|current|"
+    r"clean|tracked|edits?|redline|signed|\d+)$", re.I)
+
+
+def doc_stem(filename: str) -> str:
+    """'AI_Policy_FINAL_approved_2016-02.pdf' and 'AI_Policy_REVISED_2021_FINAL.docx' -> 'ai policy'."""
+    base = filename.rsplit(".", 1)[0] if "." in filename else filename
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", base) if w and not _VERSION_WORDS.match(w)]
+    return " ".join(w.lower() for w in words[:3])
+
+
+def _parent(path: str) -> str:
+    return path.rsplit("/", 1)[0] if "/" in path else ""
+
+
+def _family_index(rows: list[dict]) -> dict[str, list[tuple[str, str]]]:
+    idx: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for r in rows:
+        stem = doc_stem(r.get("filename") or "")
+        if stem:
+            idx[stem].append((r.get("path_norm") or "", r.get("content_sha256") or ""))
+    return idx
+
+
+def _family_size(row: dict, sha: str, idx: dict) -> int:
+    """Files with the same document stem, different content, in this copy's folder or below it."""
+    stem = doc_stem(row.get("filename") or "")
+    folder = _parent(row.get("path_norm") or "")
+    if not stem or not folder:
+        return 0
+    return sum(1 for p, h in idx.get(stem, ()) if h != sha and p.startswith(folder + "/"))
 
 
 def collapse_exact(rows: list[dict]) -> int:
@@ -152,13 +200,18 @@ def collapse_exact(rows: list[dict]) -> int:
         if h and r.get("size_bytes"):
             groups[h].append(r)
 
+    family = _family_index(rows) if any(len(m) > 1 for m in groups.values()) else {}
     n = 0
     for h, members in groups.items():
         if len(members) < 2:
             for m in members:
                 m["duplicate_count"] = 1
             continue
+        for m in members:
+            m["_version_family"] = _family_size(m, h, family)
         members.sort(key=_canonical_rank)
+        for m in members:
+            m.pop("_version_family", None)
         keeper = members[0]
         keeper["duplicate_count"] = len(members)
         for dup in members[1:]:
@@ -235,7 +288,7 @@ def near_duplicates(rows: list[dict], threshold: int = DHASH_THRESHOLD,
         if a.get("s02_near_duplicate_of"):
             continue
         for b in imgs[i + 1:]:
-            if b.get("s02_near_duplicate_of") or b.get("file_uid") in canonical:
+            if b.get("s02_near_duplicate_of"):
                 continue
             if bin(a["_dhash"] ^ b["_dhash"]).count("1") > threshold:
                 continue
@@ -245,11 +298,21 @@ def near_duplicates(rows: list[dict], threshold: int = DHASH_THRESHOLD,
                     continue
                 if sum(abs(x - y) for x, y in zip(sa[1], sb[1])) > 36:
                     continue
-            b["s02_near_duplicate_of"] = a["file_uid"]
-            if exclude:
-                b["duplicate_of"] = a["file_uid"]
-                b["s02_structural_exclusion"] = "near_duplicate_image"
+            # Decide which member to flag only after the pair matched, so the
+            # result does not depend on where an exact-duplicate keeper sorts
+            # (review R10). Flag the later file unless it is a keeper; if both
+            # are keepers, flag it for review but never exclude it.
+            if b.get("file_uid") in canonical and a.get("file_uid") not in canonical:
+                target, other = a, b
+            else:
+                target, other = b, a
+            target["s02_near_duplicate_of"] = other["file_uid"]
+            if exclude and target.get("file_uid") not in canonical:
+                target["duplicate_of"] = other["file_uid"]
+                target["s02_structural_exclusion"] = "near_duplicate_image"
             n += 1
+            if target is a:
+                break
     return n
 
 

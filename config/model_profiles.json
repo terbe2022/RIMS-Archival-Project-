@@ -17,8 +17,14 @@
     "remote": false,
     "base_url": "http://127.0.0.1:8100/v1",
     "roles": {
-      "text":   {"model": "Qwen/Qwen3-8B", "num_predict": 700},
-      "vision": {"model": "Qwen/Qwen3-VL-8B-Instruct", "num_predict": 700}
+      "text": {
+        "model": "Qwen/Qwen3-8B",
+        "num_predict": 700
+      },
+      "vision": {
+        "model": "Qwen/Qwen3-VL-8B-Instruct",
+        "num_predict": 700
+      }
     }
   },
   "ollama_local": {
@@ -26,22 +32,194 @@
     "remote": false,
     "base_url": "http://127.0.0.1:11434",
     "roles": {
-      "text":   {"model": "qwen3:8b"},
-      "vision": {"model": "qwen2.5vl:7b"}
+      "text": {
+        "model": "qwen3:8b"
+      },
+      "vision": {
+        "model": "qwen2.5vl:7b"
+      }
     }
+  },
+  "ollama_llava_local": {
+    "kind": "ollama",
+    "remote": false,
+    "base_url": "http://127.0.0.1:11434",
+    "roles": {
+      "vision": {
+        "model": "llava-llama3:latest",
+        "num_predict": 700
+      }
+    },
+    "_note": "The only vision model available on the server's local GPU as of 2026-12-15 (LLaVA on Llama 3 8B, Q4, about 6 GB). Qwen-VL weights are not on the server and Hugging Face is blocked from it. No text role: text stays on the deterministic path.",
+    "structured_output": "json_mode"
   },
   "lumen": {
     "kind": "openai",
     "remote": true,
     "base_url": "https://lumen.computes.illinois.edu/v1",
     "key_file": "~/.secrets/lumen.key",
-    "chat_template_kwargs": {"enable_thinking": false},
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
     "structured_output": "response_format",
     "roles": {
-      "text":   {"model": "gemma-4-31b-it", "num_predict": 900},
-      "vision": {"model": "gemma-4-31b-it", "num_predict": 900},
-      "judge":  {"model": "nemotron-3-super-120b-a12b", "num_predict": 900}
+      "text": {
+        "model": "gemma-4-31b-it",
+        "num_predict": 900
+      },
+      "vision": {
+        "model": "gemma-4-31b-it",
+        "num_predict": 900
+      },
+      "judge": {
+        "model": "nemotron-3-super-120b-a12b",
+        "num_predict": 900
+      }
     },
     "_note": "Base URL and model ids are placeholders taken from the Nov 2026 setup notes; confirm against the live Lumen model list before use. Real archival material may not be sent to Lumen without the sponsors' written approval; synthetic accessions only until then."
+  },
+  "lumen_archives_vision": {
+    "kind": "openai",
+    "remote": true,
+    "base_url": "https://lumen.computes.illinois.edu/v1",
+    "key_file": "~/.secrets/lumen_archives_project.key",
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
+    "structured_output": "response_format",
+    "roles": {
+      "vision": {
+        "model": "gemma-4-31b-it",
+        "num_predict": 900
+      }
+    },
+    "_note": "University Archives project key. Vision only, so a run isolates the image model's effect. gemma-4-31b-it was the only image model visible to this project on 2026-12-15."
+  },
+  "lumen_archives": {
+    "kind": "openai",
+    "remote": true,
+    "base_url": "https://lumen.computes.illinois.edu/v1",
+    "key_file": "~/.secrets/lumen_archives_project.key",
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
+    "structured_output": "response_format",
+    "roles": {
+      "vision": {
+        "model": "gemma-4-31b-it",
+        "num_predict": 900
+      },
+      "text": {
+        "model": "gemma-4-31b-it",
+        "num_predict": 900
+      },
+      "judge": {
+        "model": "nemotron-3-super-120b-a12b",
+        "num_predict": 900
+      }
+    },
+    "_note": "University Archives project key. Models visible 2026-12-15: gemma-4-31b-it (text+image), nemotron-3-super-120b-a12b (text), ornith-1.0-35b (text), granite-speech-4.1-2b-plus (audio; no audio role in the pipeline yet). Synthetic or openly licensed test data, Joanne's images; never the public prototype with Hanratty files or Brent's emails."
+  },
+  "lumen_archives_vision__qwen4-35b-a3b": {
+    "kind": "openai",
+    "remote": true,
+    "base_url": "https://lumen.computes.illinois.edu/v1",
+    "key_file": "~/.secrets/lumen_archives_project.key",
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
+    "structured_output": "response_format",
+    "roles": {
+      "vision": {
+        "model": "qwen4-35b-a3b",
+        "num_predict": 900
+      }
+    },
+    "_note": "Image-model comparison profile (2026-12-15): vision only, University Archives key."
+  },
+  "lumen_archives_vision__qwen3.8-27b": {
+    "kind": "openai",
+    "remote": true,
+    "base_url": "https://lumen.computes.illinois.edu/v1",
+    "key_file": "~/.secrets/lumen_archives_project.key",
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
+    "structured_output": "response_format",
+    "roles": {
+      "vision": {
+        "model": "qwen3.8-27b",
+        "num_predict": 900
+      }
+    },
+    "_note": "Image-model comparison profile (2026-12-15): vision only, University Archives key."
+  },
+  "lumen_archives_vision__qwen3.8-flash": {
+    "kind": "openai",
+    "remote": true,
+    "base_url": "https://lumen.computes.illinois.edu/v1",
+    "key_file": "~/.secrets/lumen_archives_project.key",
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
+    "structured_output": "response_format",
+    "roles": {
+      "vision": {
+        "model": "qwen3.8-flash",
+        "num_predict": 900
+      }
+    },
+    "_note": "Image-model comparison profile (2026-12-15): vision only, University Archives key."
+  },
+  "lumen_archives_vision__muse-glimmer-30b": {
+    "kind": "openai",
+    "remote": true,
+    "base_url": "https://lumen.computes.illinois.edu/v1",
+    "key_file": "~/.secrets/lumen_archives_project.key",
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
+    "structured_output": "response_format",
+    "roles": {
+      "vision": {
+        "model": "muse-glimmer-30b",
+        "num_predict": 900
+      }
+    },
+    "_note": "Image-model comparison profile (2026-12-15): vision only, University Archives key."
+  },
+  "lumen_archives_vision__inkling-2-mini": {
+    "kind": "openai",
+    "remote": true,
+    "base_url": "https://lumen.computes.illinois.edu/v1",
+    "key_file": "~/.secrets/lumen_archives_project.key",
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
+    "structured_output": "response_format",
+    "roles": {
+      "vision": {
+        "model": "inkling-2-mini",
+        "num_predict": 900
+      }
+    },
+    "_note": "Image-model comparison profile (2026-12-15): vision only, University Archives key."
+  },
+  "lumen_archives_vision__gemma-4-31b-it": {
+    "kind": "openai",
+    "remote": true,
+    "base_url": "https://lumen.computes.illinois.edu/v1",
+    "key_file": "~/.secrets/lumen_archives_project.key",
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
+    "structured_output": "response_format",
+    "roles": {
+      "vision": {
+        "model": "gemma-4-31b-it",
+        "num_predict": 900
+      }
+    },
+    "_note": "Image-model comparison profile (2026-12-15): vision only, University Archives key."
   }
 }
