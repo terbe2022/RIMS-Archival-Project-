@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archives Accession Workbench</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <div class="eyebrow">University Archives · Accession Workbench</div>
+    <h1 class="brand">Archives Accession Workbench</h1>
+  </div>
+  <div class="mode" id="mode"></div>
+</header>
+<nav class="tabs" id="tabs">
+  <a href="#/home" data-tab="home">Home</a>
+  <a href="#/new" data-tab="new">Create a new intake</a>
+  <a href="#/drafts" data-tab="drafts">Saved Draft Intakes</a>
+  <a href="#/intakes" data-tab="intakes">Submitted Intakes</a>
+  <a href="#/review" data-tab="review">Content review</a>
+  <a href="#/export" data-tab="export" class="outline">Export review results</a>
+</nav>
+<div class="banner" id="banner" hidden></div>
+<main id="main" tabindex="-1"></main>
+<aside class="drawer" id="drawer" hidden aria-label="File review"></aside>
+<div class="scrim" id="scrim" hidden></div>
+<footer class="foot">
+  <span id="foot-note">Machine suggestions are not final decisions. Every decision is saved with who made it and when.</span>
+</footer>
+<script src="static-demo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
