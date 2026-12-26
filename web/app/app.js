@@ -36,7 +36,7 @@ const RETENTION = [["keep", "Retain"], ["keep_context", "Retain for context"], [
 const ACCESS_DECISION = [["open", "Open"], ["restrict", "Restrict access"], ["warn", "Open with harmful-content statement"],
   ["redact", "Redact, then release"]];
 const ACCESS_LABEL = {open: "open", warn: "open with harmful-content statement", redact: "redact, then release",
-  restricted: "restricted", unresolved: "unresolved, a person must decide"};
+  restricted: "restrict", unresolved: "none — unresolved, a person must decide"};
 const SENS = ["human_remains", "indigenous_cultural", "racialized_content", "hate_symbol", "graphic_violence", "nudity",
   "medical", "sensitive_location", "minor_child", "hr_personnel", "ferpa_student", "credentials", "financial_personal",
   "pii_ssn", "pii_contact", "other"];
@@ -54,13 +54,48 @@ async function route() {
   const [name, ...rest] = (location.hash.replace(/^#\/?/, "") || "home").split("/");
   const tab = {progress: "intakes", files: "review"}[name] || name;
   document.querySelectorAll("#tabs a").forEach(a => a.classList.toggle("on", a.dataset.tab === tab));
-  const main = $("#main");
+  // Each visit draws into its own container. A view that finishes loading after the user
+  // has moved on writes into a container that is no longer on the page, so it cannot
+  // replace the screen now showing.
+  const outer = $("#main"), main = document.createElement("div");
+  // A filter or the accession selector redraws the screen. Remember which control had the
+  // keyboard so it can have it back, instead of throwing focus to the top of the page.
+  const had = document.activeElement, hadId = had && had.id && outer.contains(had) ? had.id : "";
+  main.innerHTML = `<p class="muted">Loading…</p>`;
+  outer.replaceChildren(main);
   try { await (ROUTES[name] || viewHome)(main, rest.map(decodeURIComponent)); }
-  catch (e) { main.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
-  main.focus({preventScroll: true});
+  catch (e) {
+    if (main.isConnected) {
+      // A screen that could not load says so and offers another try; the tab link alone
+      // would do nothing, because the address has not changed.
+      const net = e instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(e.message || "");
+      main.innerHTML = `<div class="err" role="alert">${net ? "This screen could not be loaded: the server did not answer."
+        : `This screen could not be loaded: ${esc(e.message)}`}</div>
+        <div class="btns"><button class="btn" id="screenretry">Try again</button></div>`;
+      $("#screenretry", main).onclick = () => route();
+    }
+  }
+  if (!main.isConnected) return;
+  const back = hadId && main.querySelector("#" + CSS.escape(hadId));
+  if (back && !back.disabled) back.focus({preventScroll: true});
+  else outer.focus({preventScroll: true});
 }
+// Keyboard users can jump past the header and tabs straight to the screen's content.
+function addSkipLink() {
+  if ($("#skip")) return;
+  const a = document.createElement("a");
+  a.id = "skip"; a.href = "#main"; a.textContent = "Skip to main content";
+  const off = "position:absolute;left:-9999px;top:0", on = "position:fixed;left:8px;top:8px;z-index:1000;background:#fff;color:#164d48;padding:8px 12px;border:2px solid #164d48;border-radius:4px";
+  a.style.cssText = off;
+  a.onfocus = () => a.style.cssText = on;
+  a.onblur = () => a.style.cssText = off;
+  a.onclick = e => { e.preventDefault(); $("#main").focus(); };
+  document.body.prepend(a);
+}
+const onFiles = () => /^#\/?files\//.test(location.hash);
 
 async function boot() {
+  addSkipLink();
   S.config = await api("/api/app/config");
   if (S.config.live) {
     [S.sources, S.profiles] = await Promise.all([api("/api/app/sources"), api("/api/app/profiles")]);
@@ -160,14 +195,61 @@ function bindUnknown() {
   document.querySelectorAll("[id^=u_]").forEach(u => {
     const id = u.id.slice(2);
     const inputs = (id === "years" ? ["start_year", "end_year"] : [id]).map(k => $("#f_" + k)).filter(Boolean);
-    const apply = () => inputs.forEach(el => { if (u.checked) el.value = ""; el.disabled = u.checked; });
-    u.onchange = apply;
+    // Ticking Unknown sets the value aside; un-ticking brings it back, so a slip costs nothing.
+    const apply = () => inputs.forEach(el => {
+      if (u.checked) { if (el.value) el.dataset.before = el.value; el.value = ""; }
+      else if (!el.value && el.dataset.before) { el.value = el.dataset.before; delete el.dataset.before; }
+      el.disabled = u.checked;
+    });
+    u.onchange = () => { apply(); inputs.forEach(clearFieldError); };
     if (u.checked) apply();
   });
 }
+// Required fields need an answer or an explicit Unknown. Returns the problems found, marks
+// each field and puts the keyboard on the first one.
+const REQUIRED = FIELDS.flatMap(([, fs]) => fs.flatMap(f => f[0] === "row" ? f.slice(1) : [f])).filter(f => f[4]);
+function clearFieldError(el) {
+  if (!el) return;
+  el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby");
+  const m = document.getElementById("e_" + el.id); if (m) m.remove();
+}
+function fieldError(el, text) {
+  clearFieldError(el);
+  el.setAttribute("aria-invalid", "true");
+  const m = document.createElement("div");
+  m.id = "e_" + el.id; m.className = "hint fielderr"; m.style.cssText = "color:var(--red);font-weight:600;margin-top:4px";
+  m.textContent = text;
+  el.setAttribute("aria-describedby", m.id);
+  (el.closest(".row > input") ? el.parentElement : el).after(m);
+}
+function validateIntake() {
+  const problems = [];
+  document.querySelectorAll("#form [aria-invalid]").forEach(clearFieldError);
+  const bad = (el, label, text) => { fieldError(el, text); problems.push({el, label}); };
+  for (const [id, label, , type] of REQUIRED) {
+    const unknown = ($("#u_" + id) || {}).checked;
+    if (type === "years") {
+      if (unknown) continue;
+      const a = $("#f_start_year"), b = $("#f_end_year"), top = new Date().getFullYear() + 1;
+      const year = el => { const t = el.value.trim(); return /^\d{4}$/.test(t) && +t >= 1000 && +t <= top ? +t : null; };
+      const ya = year(a), yb = year(b);
+      if (!a.value.trim() && !b.value.trim()) bad(a, label, "Enter the start and end year, or tick Unknown.");
+      else if (ya === null) bad(a, "Start year", `Start year must be a four-digit year no later than ${top}.`);
+      else if (yb === null) bad(b, "End year", `End year must be a four-digit year no later than ${top}.`);
+      else if (ya > yb) bad(b, "End year", "End year cannot be earlier than the start year.");
+      continue;
+    }
+    const el = $("#f_" + id);
+    if (!el || unknown) continue;
+    if (!el.value.trim()) bad(el, label, type === "select" ? "Choose one. Nothing is assumed."
+      : $("#u_" + id) ? "Enter a value, or tick Unknown." : "Enter a value.");
+  }
+  if (problems.length) problems[0].el.focus();
+  return problems.map(p => p.label);
+}
 function readForm() {
   const v = {};
-  document.querySelectorAll("[id^=f_]").forEach(el => v[el.id.slice(2)] = el.value);
+  document.querySelectorAll("[id^=f_]").forEach(el => v[el.id.slice(2)] = el.type === "text" ? el.value.trim() : el.value);
   document.querySelectorAll("[id^=u_]").forEach(el => { if (el.checked) v["unknown_" + el.id.slice(2)] = true; });
   return v;
 }
@@ -261,20 +343,18 @@ async function viewNew(main, [draftId]) {
     const all = JSON.parse(localStorage.getItem("aw.drafts") || "{}");
     all[d.id] = collect();
     localStorage.setItem("aw.drafts", JSON.stringify(all));
-    $("#status").textContent = "Draft saved in this browser.";
+    $("#status").textContent = "Draft saved in this browser." + (picked.length ? " Selected files are not kept with a draft; choose them again before submitting." : "");
   };
   if (live) $("#submit").onclick = async () => {
     const form = collect(), err = $("#formerr");
     err.innerHTML = "";
-    const missing = [];
-    if (!form.intake.title) missing.push("Accession title");
-    if (!form.intake.restriction_status) missing.push("Restriction status (choose one; nothing is assumed)");
+    const missing = validateIntake();
     const kind = document.querySelector("input[name=kind]:checked").value;
     if (kind === "upload" && !picked.length) missing.push("files to assess");
     if (kind === "folder" && !$("#folderpath").value.trim()) missing.push("the folder path");
     if (kind === "upload" && picked.reduce((a, f) => a + f.file.size, 0) > S.config.max_upload_mb * 1048576)
       missing.push(`files under the ${S.config.max_upload_mb} MB limit (or a connected folder)`);
-    if (missing.length) { err.innerHTML = `<div class="err">Please add: ${esc(missing.join(", "))}.</div>`; return; }
+    if (missing.length) { err.innerHTML = `<div class="err" role="alert">Please complete: ${esc(missing.join(", "))}.</div>`; return; }
     $("#submit").disabled = true;
     try {
       $("#status").textContent = "Creating the intake…";
@@ -331,9 +411,9 @@ function viewDrafts(main) {
   const drafts = Object.values(JSON.parse(localStorage.getItem("aw.drafts") || "{}"));
   main.innerHTML = `<h2>Saved Draft Intakes</h2><p class="lead">Drafts are kept in this browser until you submit them.</p>
     <div class="card list">${drafts.length ? drafts.map(d => `<div class="item"><div><div class="ti">${esc(d.intake.title || "Untitled draft")}</div>
-      <div class="muted">Saved ${esc((d.saved_at || "").replace("T", " ").slice(0, 16))} · ${esc(d.purpose)}</div></div>
+      <div class="muted">Saved ${esc((d.saved_at || "").replace("T", " ").slice(0, 16))} · ${esc(PURPOSE_LABEL(d.purpose))}</div></div>
       <div><a class="btn small" href="#/new/${enc(d.id)}">Open draft</a> <button class="btn small" data-del="${esc(d.id)}">Delete</button></div></div>`).join("")
-      : `<p class="muted">No saved drafts.</p>`}</div>`;
+      : `<p class="muted">No saved drafts. Start one from <a href="#/new">Create a new intake</a>.</p>`}</div>`;
   main.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
     const all = JSON.parse(localStorage.getItem("aw.drafts") || "{}"); delete all[b.dataset.del];
     localStorage.setItem("aw.drafts", JSON.stringify(all)); viewDrafts(main); });
@@ -346,22 +426,43 @@ async function viewIntakes(main) {
   const other = runs.filter(r => !jobRuns.has(r.run));
   main.innerHTML = `<h2>Submitted Intakes</h2><p class="lead">Every intake submitted here, with its run status. Earlier runs started on the server are listed below.</p>
     <div class="card"><table class="t"><thead><tr><th>Accession</th><th>Status</th><th>Source</th><th>Model</th><th>Submitted</th><th></th></tr></thead><tbody>
-    ${jobs.length ? jobs.map(j => `<tr><td><b>${esc(j.title)}</b><div class="muted">${esc(j.purpose)}</div></td>
+    ${jobs.length ? jobs.map(j => `<tr><td><b>${esc(j.title)}</b><div class="muted">${esc(PURPOSE_LABEL(j.purpose))}</div></td>
       <td><span class="chip ${STATUS_CHIP[j.status] || ""}">${esc(j.status)}</span>${j.error ? `<div class="muted">${esc(j.error)}</div>` : ""}</td>
       <td>${esc(j.source.kind === "upload" ? `upload · ${j.files_received} files` : j.source.label + (j.source.subpath ? " / " + j.source.subpath : ""))}</td>
       <td>${esc(j.model_profile)}</td><td>${esc((j.created_at || "").replace("T", " ").slice(0, 16))}</td>
       <td style="white-space:nowrap"><a class="btn small" href="#/progress/${enc(j.id)}">Progress</a>
-        ${j.status === "done" ? `<a class="btn small primary" href="#/review/${enc(j.run)}">Content review</a>` : ""}</td></tr>`).join("")
+        ${j.status === "done" ? `<a class="btn small primary" href="#/review/${enc(j.run)}">Content review</a>` : ""}
+        ${j.status === "draft" ? `<button class="btn small" data-remove="${esc(j.id)}" data-title="${esc(j.title)}">Remove</button>` : ""}</td></tr>`).join("")
       : `<tr><td colspan="6" class="muted">${S.config.live ? "Nothing submitted yet." : "Live runs are off on this server."}</td></tr>`}
     </tbody></table></div>
     ${other.length ? `<h3 class="serif">Earlier runs on this server</h3><div class="card"><table class="t"><tbody>
       ${other.map(r => `<tr><td><b>${esc(r.title || r.run)}</b><div class="muted">${esc(r.run)}</div></td><td>${esc(r.files ?? "")} files</td>
-      <td>${esc(r.purpose || "")}</td><td><a class="btn small" href="#/review/${enc(r.run)}">Content review</a></td></tr>`).join("")}</tbody></table></div>` : ""}`;
+      <td>${esc(r.purpose ? PURPOSE_LABEL(r.purpose) : "")}</td><td><a class="btn small" href="#/review/${enc(r.run)}">Content review</a></td></tr>`).join("")}</tbody></table></div>` : ""}
+    <p class="muted" id="jobmsg" role="status"></p>`;
+  // An intake that never started (for example after a failed upload) can be removed.
+  // The first press asks; the second, on the same button, removes.
+  main.querySelectorAll("[data-remove]").forEach(b => b.onclick = async () => {
+    const msg = $("#jobmsg");
+    if (b.dataset.armed !== "1") {
+      b.dataset.armed = "1"; b.textContent = "Confirm remove";
+      if (msg) msg.textContent = `Remove "${b.dataset.title}" and any files uploaded to it? Select Confirm remove, or leave this page to keep it.`;
+      return;
+    }
+    b.disabled = true;
+    try {
+      await api(`/api/app/jobs/${enc(b.dataset.remove)}`, {method: "DELETE"});
+      if (main.isConnected) { await viewIntakes(main); const m = $("#jobmsg"); if (m) m.textContent = "Removed."; }
+    } catch (e) {
+      b.disabled = false; b.dataset.armed = ""; b.textContent = "Remove";
+      if (msg) msg.textContent = `Not removed: ${e.message}`;
+    }
+  });
 }
 
 async function viewProgress(main, [jobId]) {
   const draw = async () => {
     const p = await api(`/api/app/jobs/${enc(jobId)}/progress`);
+    if (!main.isConnected) return;            // the user left this screen while it loaded
     const j = p.job, running = j.status === "running";
     let firstOpen = true;
     main.innerHTML = `<div class="steps"><div>Intake</div><div class="on">Processing</div><div>Content review</div><div>Export review results</div></div>
@@ -377,12 +478,13 @@ async function viewProgress(main, [jobId]) {
       ${j.status === "done" ? `<div class="btns"><a class="btn primary" href="#/review/${enc(j.run)}">Open Content review</a>
         <a class="btn" href="#/export/${enc(j.run)}">Export results</a></div>` : ""}</div>
       <div class="card"><h3>Run details</h3><div class="muted">Source: ${esc(j.source.kind === "upload" ? `upload, ${j.files_received} file(s)` : j.source.label)}<br>
-        Model setting: ${esc(j.model_profile)}<br>Purpose: ${esc(j.purpose)}</div></div></div>
+        Model setting: ${esc(j.model_profile)}<br>Purpose: ${esc(PURPOSE_LABEL(j.purpose))}</div></div></div>
       <h3 class="serif">Pipeline log</h3><pre class="log">${esc(p.log_tail.join("\n")) || "Waiting to start…"}</pre>`;
-    if (!["queued", "running"].includes(j.status)) clearInterval(S.poll);
+    if (!["queued", "running"].includes(j.status)) clearInterval(S.poll);   // S.poll is this screen's: it is still on the page
   };
   await draw();
-  S.poll = setInterval(() => draw().catch(() => {}), 1500);
+  if (!main.isConnected) return;
+  const poll = S.poll = setInterval(() => { if (main.isConnected) draw().catch(() => {}); else clearInterval(poll); }, 1500);
 }
 
 /* ------------------------------------------------------------ content review */
@@ -398,7 +500,9 @@ function setRun(run) {
 }
 async function pickRun(run) {
   S.runs = await api("/api/runs");
-  if (!run) {
+  // A run that is no longer listed (cleared since it was remembered, or a stale link) falls
+  // back to the default, so the screen and its accession selector still appear.
+  if (!run || (S.runs.length && !S.runs.some(r => r.run === run))) {
     run = S.runs.some(r => r.run === S.run) ? S.run : (S.runs.length ? S.runs[S.runs.length - 1].run : "");
   }
   setRun(run);
@@ -413,15 +517,96 @@ function bindRunSelect(hashBase) { const s = $("#runsel"); if (s) s.onchange = (
 const EXPLORE = [["relevance", "Relevance"], ["sensitivity", "Sensitivity"], ["evidence", "Evidence coverage"],
   ["progress", "Review progress"], ["categories", "Collecting-priority matches"], ["outcomes", "Suggested outcomes"], ["reliability", "Category reliability"]];
 const UNDERSTOOD = {full: "Fully examined", partial: "Partly examined", metadata_only: "Name and metadata only", none: "Not examined", unknown: "Unknown"};
+function modelLine(d) {
+  const mc = d.model_calls || {}, described = (d.model_assessment || {}).described || 0;
+  if (mc.called > 0) return `An AI model was asked about ${mc.called} file(s)${mc.reused ? `; ${mc.reused} description(s) were reused from an earlier assessment` : ""}.`;
+  if (mc.reused > 0 || described > 0) return `Model descriptions: ${mc.reused || described} file(s), reused from an earlier assessment. No model was called again.`;
+  return "No AI model was used for this accession.";
+}
 const ASSESSED = {described: "Described by a model", no_description: "Model gave no usable description", failed: "Model call failed", not_sent: "Not sent to a model"};
 const BAND_WORD = {high: "High", mid: "Moderate", low: "Low", none: "Not relevant", unable: "Unable to assess"};
-const words = k => String(k ?? "").replace(/_/g, " ");
+// One place for the plain wording of values the pipeline writes as identifiers. The raw value
+// stays in data attributes, filters, URLs and everything sent to the server; only display uses this.
+const LABELS = {
+  // sensitivity categories
+  human_remains: "Human remains", indigenous_cultural: "Indigenous cultural material", racialized_content: "Racialized content",
+  hate_symbol: "Hate symbols", graphic_violence: "Graphic violence", nudity: "Nudity", medical: "Medical information",
+  sensitive_location: "Sensitive locations", minor_child: "Children and minors", hr_personnel: "Personnel records (HR)",
+  ferpa_student: "Student records (FERPA)", credentials: "Passwords and credentials", financial_personal: "Personal financial information",
+  pii_ssn: "Social Security numbers", pii_contact: "Personal contact details", marked_restricted: "Marked restricted or confidential",
+  other: "Other",
+  // flags
+  route_human: "For a person to decide", access_unresolved: "No access suggestion", model_category_unrecognised: "Model named a concern not on the list",
+  model_read_low_match: "Described by the model; no collecting priority matched", contains_pii: "Contains personal identifiers",
+  needs_vision: "Needs an image model", needs_ocr: "Needs text recognition (OCR)", needs_asr: "Needs audio transcription",
+  needs_expand: "Needs unpacking", needs_human: "Needs a person to open it", expand_container: "Container to unpack",
+  near_duplicate: "Near copy of another file", empty_file: "Empty file",
+  // what a file still needs
+  vision: "an image model", ocr: "text recognition (OCR)", asr: "audio transcription", expand: "unpacking", human: "a person to open it",
+  // system files
+  windows_thumbnail_cache: "Windows thumbnail cache", macos_finder_metadata: "macOS Finder metadata", zero_byte: "empty file",
+  windows_folder_config: "Windows folder settings", office_lock_file: "Office lock file",
+  // personal identifier types
+  phone: "phone number", email: "email address", ssn: "Social Security number", uin: "university ID number", dob: "date of birth",
+};
+const words = k => {
+  const v = String(k ?? "");
+  if (LABELS[v]) return LABELS[v];
+  const t = v.replace(/_/g, " ");
+  return t ? t[0].toUpperCase() + t.slice(1) : t;
+};
+// Lower-case a label for use inside a sentence, leaving names such as "macOS" alone.
+const lc = t => (t && !/^.[A-Z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
+const PURPOSE_LABEL = k => { const p = PURPOSES.find(x => x[0] === k); return p ? p[1].replace(/\s*\(.*\)$/, "") : words(k); };
+const ACCESS_ACTION = {restrict: "restrict", warn: "open with a harmful-content statement", redact: "redact, then release",
+  open: "open", "access review required": "none — a person must decide"};
+// The pipeline writes its reasons as terse rules ("model: human_remains → restrict"). Say them in plain words.
+function plainRule(part) {
+  part = String(part || "").trim();
+  if (!part) return "";
+  let m = part.match(/^(.*?)\s*→\s*(.+)$/), what = part, act = "";
+  if (m) { what = m[1].trim(); act = ACCESS_ACTION[m[2].trim()] || m[2].trim(); }
+  const tail = act ? ` Suggested access: ${act}.` : "";
+  if (/^model:\s*sensitivity question left unanswered/i.test(what)) return `The model left the sensitivity question unanswered.${tail}`;
+  if ((m = what.match(/^model:\s*(.+?)\s*\(not a category on the list\)$/i)))
+    return `The model named “${lc(words(m[1]))}”, which is not a concern type on this accession's list.${tail}`;
+  if ((m = what.match(/^model:\s*(.+)$/i))) return `The model reported: ${lc(words(m[1]))}.${tail}`;
+  if ((m = what.match(/^identifiers:\s*(.+)$/i))) return `Personal identifiers found (${lc(words(m[1]))}).${tail}`;
+  if ((m = what.match(/^weak sensitivity cue:\s*([a-z_]+)\s*(.*)$/i))) return `Weak hint only: ${lc(words(m[1]))} ${m[2]}`.trim();
+  if ((m = what.match(/^([a-z][a-z_]*)\s*\((.*)\)$/))) return `Words matched for ${lc(words(m[1]))}: ${m[2]}.${tail}`;
+  if (act) return `${words(what)}.${tail}`;
+  return "";
+}
+function plainWhy(text) {
+  text = String(text || "").replace(/^\[(coverage|folder)\]\s*/i, "").trim();
+  if (!text) return "";
+  let m;
+  if (/^exact copy of [0-9a-f]{8,}/i.test(text)) return "An exact copy of another file in this accession.";
+  if ((m = text.match(/^looks like [0-9a-f]{8,}…?;?\s*(.*)$/i))) return `Looks like a near copy of another file in this accession${m[1] ? `; ${m[1]}` : ""}.`;
+  if (/^\w+ not installed$/i.test(text)) return "This file format could not be opened where the assessment ran (the reader for it is not installed). A person should open the file.";
+  if ((m = text.match(/^structural exclusion:\s*(\w+)$/i))) return `System file (${words(m[1])}), not part of the records.`;
+  if ((m = text.match(/^No extractor for extension (\S+)/i))) return `This file format (${m[1]}) cannot be read automatically. A person should open the file.`;
+  if ((m = text.match(/^\w+(?:Error|Exception):\s*(.*)$/))) return `This file could not be opened automatically${m[1] ? ` (${lc(m[1])})` : ""}. A person should open the file.`;
+  if (/^no handler for this format/i.test(text)) return "This file format cannot be read automatically. A person should open the file.";
+  if (/^content not read yet; needs (\w+)/i.test(text)) return `Not read yet: it needs ${words(text.match(/needs (\w+)/i)[1])} before a suggestion can be made.`;
+  if (/^container not expanded yet/i.test(text)) return "Not unpacked yet: the contents must be read before a suggestion can be made.";
+  if (/→|^weak sensitivity cue:/.test(text)) return text.split(/;\s*/).map(x => plainRule(x) || x).join(" ");
+  return plainPriority(text);
+}
+// "the brief" and "the form" are the same thing to a reviewer: the collecting priorities given at intake.
+const plainPriority = text => String(text || "").replace(/^\[(coverage|folder)\]\s*/i, "")
+  .replace(/matches the (?:brief|form)'s (?:keep|retention) criterion/gi, "matches a collecting priority")
+  .replace(/matches the (?:brief|form)'s (?:drop|exclusion) criterion/gi, "matches an out-of-scope item")
+  .replace(/no criterion in the form matched/gi, "matched no collecting priority")
+  .replace(/nothing in the form matched/gi, "no collecting priority matched")
+  .replace(/not a collecting criterion/gi, "not a collecting priority")
+  .replace(/^./, c => c.toUpperCase());
 
 async function viewReview(main, args) {
   const isPanel = args.length > 1 && EXPLORE.some(e => e[0] === args[args.length - 1]);
   const run = await pickRun(isPanel ? args.slice(0, -1).join("/") : args.join("/"));
   const panel = isPanel ? args[args.length - 1] : "relevance";
-  if (!run) { main.innerHTML = `<h2>Content review</h2><p class="lead">No runs yet. <a href="#/new">Create a new intake</a>.</p>`; return; }
+  if (!run) { main.innerHTML = `<h2>Content review</h2><p class="lead">No accessions have been assessed yet. <a href="#/new">Create a new intake</a> to start.</p>`; return; }
   const d = await api(`/api/runs/${runPath(run)}/dashboard`);
   const rv = {decided: 0, pending: 0, open: 0, by_retention: {}, by_access_decision: {}, agree_with_pipeline: 0, disagree_with_pipeline: 0, ...(d.review || {})};
   const go = q => `#/files/${enc(run)}/${enc(q)}`;
@@ -448,12 +633,13 @@ async function viewReview(main, args) {
   } else if (panel === "sensitivity") {
     const cats = Object.entries(d.sensitivity_categories || {});
     const weak = Object.entries(d.weak_sensitivity_cues || {});
-    body = `<h3 class="serif">Sensitivity</h3><p>${d.cards.possible_sensitivity} file(s) have a possible concern flagged by the system.
-      Restrictions recorded at intake apply on top of these.</p>
-      <h3>Access suggested</h3>
-      ${bars(Object.entries(d.access || {}).map(([k, n]) => [k, `Access: ${ACCESS_LABEL[k] || k}`, n, `access=${k}`]), k => k === "open" ? "b3" : k === "unresolved" ? "hatch" : "amber")}
-      <h3 style="margin-top:16px">Concerns detected (strong evidence)</h3>${cats.length ? bars(cats.map(([k, n]) => [k, words(k), n, `sens=${k}`]), () => "amber") : "<p class='muted'>None detected.</p>"}
-      ${weak.length ? `<details><summary>Weak cues (a single word or phrase; not counted above)</summary>
+    body = `<h3 class="serif">Sensitivity</h3><p>${d.cards.possible_sensitivity} file(s) have a possible concern flagged by the system: by word matching, by a model, or by a restriction recorded at intake.
+      These are suggestions for a person to check.</p>
+      <h3>Suggested access</h3>
+      ${bars(Object.entries(d.access || {}).map(([k, n]) => [k, `Suggested access: ${ACCESS_LABEL[k] || k}`, n, `access=${k}`]), k => k === "open" ? "b3" : k === "unresolved" ? "hatch" : "amber")}
+      <h3 style="margin-top:16px">Possible concerns found by word matching (strong evidence)</h3>${cats.length ? bars(cats.map(([k, n]) => [k, words(k), n, `sens=${k}`]), () => "amber")
+        : `<p class='muted'>None found by word matching.${d.cards.possible_sensitivity ? ` The ${d.cards.possible_sensitivity} file(s) above were flagged by a model or by a restriction recorded at intake.` : ""}</p>`}
+      ${weak.length ? `<details><summary>Weak hints: files where only a single word or phrase matched (not counted as flagged)</summary>
         ${bars(weak.map(([k, n]) => [k, words(k), n, `cue=${k}`]), () => "b2")}</details>` : ""}
       ${(d.brief.protect || []).length ? `<div class="assess"><div class="k">Restrictions carried from intake</div>${d.brief.protect.map(p => `<div>${esc(p)}</div>`).join("")}</div>` : ""}`;
   } else if (panel === "evidence") {
@@ -465,10 +651,10 @@ async function viewReview(main, args) {
       ${ma.length ? `<h3 style="margin-top:16px">Model assessment</h3>
         <p class="muted">A later step. An image that plain code could read only by name can still have been described by a vision model.</p>
         ${bars(ma.map(([k, n]) => [k, ASSESSED[k] || k, n, `assessed=${k}`]), k => ({no_description: "amber", failed: "red", not_sent: "b3"}[k] || ""))}` : ""}
-      <p class="muted">Model: ${esc(d.models ? d.models.profile : "offline")} · ${esc((d.model_calls || {}).called ?? 0)} model call(s) · run took ${esc(d.seconds)} s.</p>`;
+      <p class="muted">${esc(modelLine(d))}</p>`;
   } else if (panel === "progress") {
     body = `<h3 class="serif">Review progress</h3><p><b>${rv.decided}</b> of ${d.total} files have a finished review. ${rv.pending} have a review still pending and ${rv.open} have none.
-      ${rv.decided ? `Reviewers agreed with the system on ${rv.agree_with_pipeline} and changed ${rv.disagree_with_pipeline}.` : ""}</p>
+      ${rv.decided ? `Of the ${rv.decided} finished review(s), ${rv.agree_with_pipeline} match the system's suggested outcome and ${rv.disagree_with_pipeline} differ from it.` : ""}</p>
       <p class="muted">A review is finished when retention is answered and no further review is asked for. "Further review needed" keeps a file pending.</p>
       ${bars([["open", "No review yet", rv.open, "decided=no"], ["pending", "Review pending", rv.pending, "decided=pending"],
               ["decided", "Review finished", rv.decided, "decided=yes"]], k => ({open: "b3", pending: "amber"}[k] || ""))}
@@ -478,7 +664,8 @@ async function viewReview(main, args) {
       ${bars(ACCESS_DECISION.map(([k, l]) => [k, l, (rv.by_access_decision || {})[k] || 0, `access_decision=${k}`]), () => "b1")}`;
   } else if (panel === "categories") {
     body = `<h3 class="serif">Collecting-priority matches</h3><p>Content categories the system found, by number of files. A file can match several.</p>
-      ${bars(Object.entries(d.categories || {}).map(([k, n]) => [k, words(k), n, `category=${k}`]))}`;
+      ${Object.keys(d.categories || {}).length ? bars(Object.entries(d.categories).map(([k, n]) => [k, words(k), n, `category=${k}`]))
+        : "<p class='muted'>No content categories were matched in this accession.</p>"}`;
   } else if (panel === "outcomes") {
     body = `<h3 class="serif">Suggested outcomes</h3><p>What the system suggests for each file before review.</p>
       ${bars(Object.entries(d.buckets || {}).map(([k, n]) => [k, BUCKET_LABEL[k] || k, n, `bucket=${k}`]), k => ({restricted: "red", review: "amber", unread: "hatch"}[k] || ""))}`;
@@ -502,7 +689,9 @@ async function viewReview(main, args) {
     <div style="display:flex;justify-content:space-between;align-items:center"><h2 class="serif" style="font-size:40px">Content review</h2>
       <label class="muted">Reviewer <input type="text" id="who" value="${esc(reviewer())}" placeholder="your name" style="width:180px"></label></div>
     <p class="lead">Explore the assessment and review the files behind each count.</p>${runSelect(run)}
-    <span class="muted"> · ${esc(d.brief.id || "")} · ${esc(d.brief.purpose || "")}</span>
+    <span class="muted">${esc([d.brief.id, d.brief.purpose ? PURPOSE_LABEL(d.brief.purpose) : ""].filter(Boolean).map(x => ` · ${x}`).join(""))}</span>
+    ${d.intake_restriction ? `<p class="muted" id="intake-restriction"><b>Stated at intake:</b> ${esc(d.intake_restriction.status || "Restriction details given")}${
+      d.intake_restriction.details ? ` — ${esc(d.intake_restriction.details)}` : ""}. This is what the person who filled in the intake recorded, not a suggestion from the system.</p>` : ""}
     <div class="cards">
       ${[["", d.total, "Total files", "In this accession"], ["view=relevant", d.cards.high_relevance, "High relevance", "To collecting priorities"],
          ["view=sensitive", d.cards.possible_sensitivity, "Possible sensitivity", "Flagged by the system"],
@@ -544,6 +733,13 @@ async function viewFiles(main, [run, query = ""]) {
   const q = new URLSearchParams({...state, limit: size, offset: page * size});
   q.delete("page");
   const res = await api(`/api/runs/${runPath(run)}/files?${q}`);
+  if (page > 0 && !res.items.length && res.total) {
+    // This page has emptied (its files were reviewed and left the filter): show the last page that has files.
+    const lp = Math.floor((res.total - 1) / size);
+    lp ? params.set("page", lp) : params.delete("page");
+    if (onFiles()) history.replaceState(null, "", `#/files/${enc(run)}/${enc(params.toString())}`);
+    return viewFiles(main, [run, params.toString()]);
+  }
   S.list = {run, items: res.items, query, total: res.total, page, size};
   const set = (k, v) => { const p = new URLSearchParams(query); v ? p.set(k, v) : p.delete(k); p.delete("page"); location.hash = `#/files/${enc(run)}/${enc(p.toString())}`; };
   const desc = Object.entries(state).filter(([k]) => k !== "page").map(([k, v]) => `${FILTER_LABEL[k] || k}: ${filterValue(k, v)}`).join(" · ");
@@ -562,7 +758,7 @@ async function viewFiles(main, [run, query = ""]) {
       <div>${chipBand(it)} ${it.raised_by_access ? `<span class="chip unk">Moved up the review order by an access instruction</span>` : ""}
         ${chipBucket(it.bucket)} ${chipAccess(it.access)} ${chipReview(it)}
         ${(it.flags || []).map(f => `<span class="chip unk">${esc(words(f))}</span>`).join("")}</div></div>
-      <div><button class="btn small" data-open="${i}" data-uid="${esc(it.file_uid)}" aria-label="Open review: ${esc(it.title || it.path)}">Open review</button></div></div>`).join("") || "<p class='muted'>No files match.</p>"}</div>
+      <div><button class="btn small" data-open="${i}" data-uid="${esc(it.file_uid)}" aria-label="Open review: ${esc(it.title || it.path)}">Open review</button></div></div>`).join("") || "<p class='muted'>No files match. Clear the search, or set the filters back to all files.</p>"}</div>
     <div class="btns">${page > 0 ? `<button class="btn small" id="prev">Previous page</button>` : ""}
       ${(page + 1) * size < res.total ? `<button class="btn small" id="next">Next page</button>` : ""}</div></div>`;
   bindRunSelect("files");
@@ -578,10 +774,10 @@ async function viewFiles(main, [run, query = ""]) {
 // Collecting value. A file the system could not assess says so instead of showing a band.
 const isUnable = it => "unable" in it ? !!it.unable : (it.bucket === "unread" || ["none", "metadata_only"].includes(it.understood));
 const chipBand = it => isUnable(it)
-  ? `<span class="chip unk">Relevance · unable to assess</span>`
-  : `<span class="chip">Relevance · ${esc(BAND_WORD[it.collecting_band || it.band] || it.collecting_band || it.band || "?")}</span>`;
+  ? `<span class="chip unk">Relevance not assessed</span>`
+  : `<span class="chip">Suggested relevance · ${esc(BAND_WORD[it.collecting_band || it.band] || it.collecting_band || it.band || "?")}</span>`;
 const chipBucket = b => `<span class="chip ${{restricted: "bad", review: "warn", unread: "unk"}[b] || ""}">Suggested · ${esc(BUCKET_LABEL[b] || b)}</span>`;
-const chipAccess = a => !a || a === "open" ? "" : `<span class="chip ${a === "restricted" ? "bad" : "warn"}">Access · ${esc(ACCESS_LABEL[a] || a)}</span>`;
+const chipAccess = a => !a || a === "open" ? "" : `<span class="chip ${a === "restricted" ? "bad" : "warn"}">Suggested access · ${esc(ACCESS_LABEL[a] || a)}</span>`;
 const labelDecision = k => (DECISIONS.find(d => d[0] === k) || [k, k])[1];
 
 // Entries saved before retention and access were separate questions carry only `decision`.
@@ -695,7 +891,7 @@ async function openFile(i) {
     // Name the file that was asked for, so an earlier file's details are never mistaken for it.
     dr.innerHTML = `${head}<div class="db"><h2 id="drawer-title" tabindex="-1" style="font-size:24px;margin-top:4px">${esc(it.title || it.path)}</h2>
       <div class="muted">${esc(it.path)}</div>
-      <div class="err" role="alert">This file's details could not be loaded: ${esc(e.message)}</div>
+      <div class="err" role="alert">This file's details could not be loaded. Select Try again; if it keeps happening, reload the page. <span class="muted">(${esc(e.message)})</span></div>
       <div class="btns"><button class="btn primary" id="dretry">Try again</button></div>
       <p class="muted">Nothing can be saved for this file until its details are shown.</p></div>`;
     showDrawer(); bindHead();
@@ -717,19 +913,22 @@ async function openFile(i) {
   const rawModel = s.model ? ((s.model.output || {}).description || s.model.description || "") : "";
   const modelDesc = hasMD ? f.model_description : rawModel;
   const description = modelDesc || t.summary || "No description.";
-  const descNote = s.model && hasMD && !modelDesc ? "The model gave no usable description. The text above comes from the file's name and metadata." : "";
+  const modelFailed = !!(s.model && (s.model.telemetry || {}).error);
+  const descNote = s.model && hasMD && !modelDesc
+    ? (modelFailed ? "The model could not be reached for this file, so there is no model description. The text above comes from the file's name and metadata."
+      : "The model gave no usable description. The text above comes from the file's name and metadata.") : "";
   // What the model said about sensitivity, kept apart from what the policy did with it.
   const ma = f.model_answer || {state: s.model ? "" : "not_asked", category: "", reason: ""};
   const unresolved = t.access === "unresolved" || flags.includes("access_unresolved");
   const maText = {none: "no concern", recognised: words(ma.category), uncertain: `${words(ma.category)} (the model marked this uncertain)`,
     unrecognised: `“${words(ma.category)}” (not a category on the list)`, no_answer: "the sensitivity question was left unanswered",
-    failed: "the model call failed"}[ma.state];
+    failed: "the model could not be reached for this file"}[ma.state];
   const concern = (t.access && !["open", "unresolved"].includes(t.access)) || strong || pii.length
-    ? `<span class="chip warn">Potential concern detected</span>`
-    : unresolved ? `<span class="chip warn">Unresolved model evidence · access review required</span>`
-    : sens.length ? `<span class="chip unk">Weak cue only</span>`
+    ? `<span class="chip warn">Possible concern: please check</span>`
+    : unresolved ? `<span class="chip warn">No access suggestion: unresolved, you need to decide</span>`
+    : sens.length ? `<span class="chip unk">Weak hint only</span>`
     : ma.state === "none" ? `<span class="chip ok">Model reported no concern</span>`
-    : `<span class="chip">No concern found by plain code; no model assessment</span>`;
+    : `<span class="chip">No concern found by the automatic checks. No model examined this file.</span>`;
   const assessed = s.model ? ((s.model.telemetry || {}).error ? "failed" : (modelDesc ? "described" : "no_description")) : "not_sent";
   const modelName = ((s.model || {}).telemetry || {}).model;
   const cband = t.collecting_band || t.band;
@@ -740,35 +939,39 @@ async function openFile(i) {
   dr.innerHTML = `${head}
     <div class="db"><div class="muted">${esc((s.extension || "").toUpperCase())} · ${esc(t.folder)}</div>
       <h2 id="drawer-title" tabindex="-1" style="font-size:24px;margin-top:4px">${esc(t.title || t.path)}</h2><div class="muted">${esc(t.path)}</div>
-      ${matches ? "" : `<div class="err" role="alert">The details shown do not belong to the selected file (${esc(it.path)}). Saving is off. <button class="btn small" id="dretry">Try again</button></div>`}
+      ${matches ? "" : `<div class="err" role="alert">Something went wrong: these details belong to a different file than the one you opened (${esc(it.path)}). Nothing can be saved. Select Try again. <button class="btn small" id="dretry">Try again</button></div>`}
       <div style="margin-top:8px" id="dstatus">${last ? (isPending(last) ? `<span class="chip warn">Review pending · ${esc(reviewText(last))}</span>`
         : `<span class="chip ok">Review finished · ${esc(reviewText(last))}</span>`) : `<span class="chip">Not reviewed</span>`}</div>
       ${img ? `<img class="preview" alt="Preview of ${esc(t.path)}" src="${base}/content">` : ""}
       <div class="btns">${prev.available ? `<a class="btn small" href="${base}/content" target="_blank" rel="noopener">Open original</a>`
           : `<span class="muted noprev"><b>No preview of the original here.</b> ${esc(prev.reason || "")}</span>`}
         ${t.redacted_copy ? `<a class="btn small" href="${base}/redacted?level=reading_room" target="_blank" rel="noopener">Open redacted copy</a>` : ""}</div>
-      <div class="assess"><div class="k">Machine-generated assessment · ${esc(s.semantic_version || "")}${s.model ? " · model" : " · plain code"}</div>
+      <div class="assess"><div class="k" title="${esc(s.semantic_version || "")}">Automated assessment · suggestions only · ${s.model ? "includes an AI model's description" : "no AI model used"}</div>
         <h3 style="margin-top:8px">Description</h3><p>${esc(description)}</p>
         ${descNote ? `<p class="muted">${esc(descNote)}</p>` : ""}
         ${last && last.description_correction ? `<div class="correction"><div class="k">Reviewer's correction${last.reviewer ? ` · ${esc(last.reviewer)}` : ""}</div><p>${esc(last.description_correction)}</p>
           <div class="muted">The machine description above is kept as written.</div></div>` : ""}
         <h3>Relevance to collecting priorities</h3>${chipBand({unable, collecting_band: cband})}
         ${t.raised_by_access === true || String(t.raised_by_access).toLowerCase() === "true" ? `<span class="chip unk">Moved up the review order by an access instruction</span>
-          <p class="muted">An access instruction, not a collecting criterion, raised this file's place in the review order. The band shows collecting value on its own.</p>` : ""}
-        <p>${esc(t.relevance_why || "")}</p>
-        <h3>Suggested outcome</h3>${chipBucket(t.bucket)}<p class="muted">${esc(t.why || "")}</p>
-        <div class="muted"><b>Read by plain code:</b> ${esc(UNDERSTOOD[s.understood] || s.understood || "unknown")}${s.needs ? ` · needs ${esc(s.needs)}` : ""}.</div>
+          <p class="muted">An access instruction, not a collecting priority, raised this file's place in the review order. The band shows collecting value on its own.</p>` : ""}
+        <p>${esc(plainPriority(t.relevance_why))}</p>
+        <h3>Suggested outcome</h3>${chipBucket(t.bucket)}<p class="muted">${esc(plainWhy(t.why))}</p>
+        <div class="muted"><b>Read by plain code:</b> ${esc(UNDERSTOOD[s.understood] || s.understood || "unknown")}${s.needs ? ` · needs ${esc(LABELS[s.needs] || lc(words(s.needs)))}` : ""}.</div>
         <div class="muted"><b>Model assessment:</b> ${esc(ASSESSED[assessed])}${modelName && assessed !== "not_sent" ? ` (${esc(modelName)})` : ""}. Coverage is not a confidence score.</div>
-        ${(t.categories || []).length ? `<h3 style="margin-top:10px">Collecting-priority matches</h3>${t.categories.map(c => `<span class="chip">${esc(c)}</span>`).join("")}` : ""}
+        ${(t.categories || []).length ? `<h3 style="margin-top:10px">Collecting-priority matches</h3>${t.categories.map(c => `<span class="chip">${esc(words(c))}</span>`).join("")}` : ""}
       </div>
-      <h3>Sensitivity &amp; known restrictions</h3>
+      <h3>Possible sensitivity</h3>
       ${concern}
-      <p>Access suggested: <b>${esc(ACCESS_LABEL[t.access] || t.access)}</b>${(t.access_why || []).length ? ` — ${esc([].concat(t.access_why).join("; "))}` : ""}</p>
+      <p>Suggested access: <b>${esc(ACCESS_LABEL[t.access] || t.access)}</b></p>
+      ${[].concat(t.access_why || []).filter(Boolean).map(x => `<p class="muted">${esc(plainRule(x) || x)}</p>`).join("")}
       ${maText ? `<p><b>The model's answer:</b> ${esc(maText)}${ma.reason ? `. <span class="muted">Its reason: “${esc(ma.reason)}”</span>` : ""}</p>` : ""}
-      ${unresolved ? `<p class="muted">The model's answer is not one the access policy can apply, so access is left for a person to decide. It is not a finding of "no concern".</p>` : ""}
+      ${unresolved ? `<p class="muted">The model's answer does not match any of the concern types this accession has rules for, so no access level is suggested and a person decides. It is not a finding of "no concern".</p>` : ""}
       ${sens.length ? `<ul>${sens.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
-      ${pii.length ? `<p class="muted">Personal identifiers found: ${esc([...new Set(pii.map(p => p.type))].join(", "))} (${pii.length} place(s)).</p>` : ""}
+      ${pii.length ? `<p class="muted">Personal identifiers found: ${esc([...new Set(pii.map(p => LABELS[p.type] || lc(words(p.type))))].join(", "))} (${pii.length} place(s)).</p>` : ""}
       <form id="rev" onsubmit="return false">
+        <label class="f" for="rwho">Reviewer *</label>
+        <div class="hint">Your name or an alias. Every saved review records who made it.</div>
+        <input type="text" id="rwho" value="${esc(reviewer())}" autocomplete="name" maxlength="60">
         <p class="muted">You see the system's suggestions before answering, so these are assisted judgments. Retention and access are separate questions; either can be left for later.</p>
         <fieldset><legend>Retention</legend>
           <div class="opts">${RETENTION.map(([k, l]) => radio("ret", k, l, a0.ret)).join("")}${radio("ret", "", "Not decided yet", a0.ret)}</div></fieldset>
@@ -799,15 +1002,26 @@ async function openFile(i) {
   const none = $("#sens_none"), cats = [...dr.querySelectorAll("input[name=sens]")];
   if (none) none.onchange = () => { if (none.checked) cats.forEach(c => c.checked = false); };
   cats.forEach(c => c.onchange = () => { if (c.checked && none) none.checked = false; });
+  $("#rwho").onchange = e => { localStorage.setItem("aw.reviewer", e.target.value.trim()); e.target.removeAttribute("aria-invalid"); };
   $("#save").onclick = async () => {
-    const msg = $("#savemsg");
+    const msg = $("#savemsg"), btn = $("#save");
+    if (btn.getAttribute("aria-disabled") === "true") return;      // a save is already on its way
     if (!matches || !S.open || S.open.uid !== it.file_uid) { msg.textContent = "The file shown is not the selected file. Nothing was saved."; return; }
     const ret = (document.querySelector("input[name=ret]:checked") || {}).value || "";
     const acc = (document.querySelector("input[name=acc]:checked") || {}).value || "";
     const needs = !!($("#needs") || {}).checked;
     if (!ret && !acc && !needs) { msg.textContent = "Answer retention or access, or mark further review needed."; return; }
+    const who = $("#rwho");
+    if (who) localStorage.setItem("aw.reviewer", who.value.trim());
+    if (!reviewer()) {
+      msg.textContent = "Enter your name or an alias under Reviewer. Nothing was saved.";
+      if (who) { who.setAttribute("aria-invalid", "true"); who.focus(); }
+      return;
+    }
     const sensitivity = none && none.checked ? ["none"] : cats.filter(c => c.checked).map(c => c.value);
-    $("#save").disabled = true;
+    // Not the disabled attribute: a disabled button drops the keyboard focus to the page.
+    btn.setAttribute("aria-disabled", "true"); btn.style.opacity = ".6";
+    msg.textContent = "Saving…";
     try {
       const saved = await api(`/api/runs/${runPath(run)}/decisions`, {method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({file_uid: it.file_uid, retention: ret, access_decision: acc, needs_review: needs, relevance: $("#rrel").value,
@@ -823,6 +1037,7 @@ async function openFile(i) {
       // cancels the move.
       const nextUid = (items[i + 1] || {}).file_uid;
       const list = S.list;
+      if (!onFiles()) return;                 // the user moved to another screen while the save was in flight
       await viewFiles($("#main"), [list.run, list.query]);
       if (S.open && S.open.uid === it.file_uid) {
         const now = S.list, at = now.items.findIndex(x => x.file_uid === it.file_uid);
@@ -834,7 +1049,7 @@ async function openFile(i) {
             S.advance = null;
             if (!S.open || S.open.uid !== it.file_uid || !drawerOpen()) return;
             openAt(target);
-          }, 350);
+          }, 1200);     // long enough to read "Saved." before the next file appears
         } else {
           const m = $("#savemsg"); if (m) m.textContent += " This was the last file in this selection.";
           if (!now.items.length && now.total) {   // the page emptied: show the last page that has files
@@ -845,8 +1060,8 @@ async function openFile(i) {
           }
         }
       }
-    } catch (e) { msg.textContent = e.message; }
-    finally { const b = $("#save"); if (b && S.open && S.open.uid === it.file_uid) b.disabled = false; }
+    } catch (e) { msg.textContent = `Not saved. Your answers are still on screen: select Save review again. (${e.message})`; }
+    finally { const b = $("#save"); if (b && S.open && S.open.uid === it.file_uid) { b.removeAttribute("aria-disabled"); b.style.opacity = ""; } }
   };
 }
 
@@ -863,16 +1078,16 @@ async function downloadText(path, name, type) {
 
 async function viewExport(main, args) {
   const run = await pickRun(args.join("/"));
-  if (!run) { main.innerHTML = `<h2>Export review results</h2><p class="lead">No runs yet.</p>`; return; }
+  if (!run) { main.innerHTML = `<h2>Export review results</h2><p class="lead">No accessions have been assessed yet, so there is nothing to export. <a href="#/new">Create a new intake</a> to start.</p>`; return; }
   const d = await api(`/api/runs/${runPath(run)}/dashboard`);
   const rv = {decided: 0, pending: 0, open: d.total, ...(d.review || {})};
-  const jobId = run.startsWith("live/") ? run.split("/")[1] : null;
-  const exportsList = jobId && S.config.live ? await api(`/api/app/jobs/${enc(jobId)}/exports`).catch(() => []) : [];
+  // Every run keeps its own download log, whether or not it was started from this app.
+  const exportsList = S.config.static ? [] : await api(`${apiRoot()}/runs/${runPath(run)}/exports`).catch(() => []);
   const base = `${apiRoot()}/runs/${runPath(run)}`;
   const meta = S.runs.find(r => r.run === run) || {};
   const title = d.brief.title || d.brief.id || run;
   const which = `<p class="muted">Accession: <b>${esc(title)}</b><br>Run: <code>${esc(run)}</code>${meta.generated_at ? ` · generated ${esc(String(meta.generated_at).replace("T", " ").slice(0, 16))}` : ""}</p>`;
-  const progress = `<p><b>${rv.decided}</b> of ${d.total} files have a finished review; ${rv.pending} have a review pending; ${rv.open} have none and use the system's suggestion only.</p>`;
+  const progress = `<p><b>${rv.decided}</b> of ${d.total} files have a finished review; ${rv.pending} have a review pending; ${rv.open} have not been reviewed. For these the export lists the system's suggestion only; no decision is recorded.</p>`;
   const stat = S.config.static;
   main.innerHTML = `<div class="steps"><div>Intake</div><div>Processing</div><div>Content review</div><div class="on">Export review results</div></div>
     <h2>Export review results</h2>${runSelect(run)}
@@ -890,9 +1105,9 @@ async function viewExport(main, args) {
       <div class="card"><h3>${esc(title)}</h3>${which}${progress}
         <p class="muted">The bundle holds: the file list with the system's suggestions and the latest human decision for every file,
           the run report, the restricted and personal-identifier lists, redacted copies, the full decision history and the intake.</p>
-        <div class="btns"><a class="btn primary" id="dl" href="${base}/bundle.zip?by=${enc(reviewer())}">Download results (.zip)</a>
-          <a class="btn" href="${base}/export.csv">Decisions only (.csv)</a></div>
-        ${rv.open || rv.pending ? `<p class="muted">You can export at any time. Files without a finished review are exported with the system's suggestion and whatever has been answered so far.</p>` : ""}</div>`}
+        <div class="btns"><a class="btn primary" id="dl" href="${base}/bundle.zip">Download results (.zip)</a>
+          <a class="btn" href="${base}/export.csv">Decisions only (.csv)</a><span class="muted" id="dlmsg" role="status"></span></div>
+        ${rv.open || rv.pending ? `<p class="muted">You can export at any time. Files without a finished review are exported as not decided, with the system's suggestion shown for reference and any answers given so far.</p>` : ""}</div>`}
       </div>
       <div class="card"><h3>Completed exports</h3>${exportsList.length ? `<ul class="muted">${exportsList.slice().reverse().map(x =>
         `<li>${esc(x.at.replace("T", " ").slice(0, 16))} · ${esc(x.by || "anonymous")} · ${x.files.length} files</li>`).join("")}</ul>`
@@ -908,7 +1123,32 @@ async function viewExport(main, args) {
     $("#dlcsv").onclick = grab(`/api/runs/${runPath(run)}/export.csv`, `${safe}_my_review.csv`, "text/csv;charset=utf-8");
     $("#dljson").onclick = grab(`/api/runs/${runPath(run)}/review.json`, `${safe}_my_review.json`, "application/json");
   } else {
-    $("#dl").onclick = () => setTimeout(() => viewExport(main, [run]), 1200);
+    // The download is asked for with the reviewer's name in the request body, so the
+    // server can log who exported without the name appearing in any address.
+    $("#dl").onclick = async ev => {
+      ev.preventDefault();
+      const btn = ev.currentTarget, msg = $("#dlmsg");
+      if (btn.getAttribute("aria-busy") === "true") return;
+      btn.setAttribute("aria-busy", "true");
+      if (msg) msg.textContent = "Preparing the download…";
+      try {
+        const r = await fetch(`${base}/exports`, {method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({by: reviewer()})});
+        if (!r.ok) {
+          let why = `${r.status} ${r.statusText}`;
+          try { why = (await r.json()).error || why; } catch (e) { /* not JSON */ }
+          throw new Error(why);
+        }
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(await r.blob());
+        a.download = `${run.replace(/[^A-Za-z0-9._-]+/g, "_")}_results.zip`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        if (main.isConnected && location.hash.startsWith("#/export")) await viewExport(main, [run]);
+      } catch (e) {
+        if (msg) msg.textContent = `The download did not start: ${e.message}. Select the button to try again.`;
+      } finally { btn.removeAttribute("aria-busy"); }
+    };
   }
 }
 

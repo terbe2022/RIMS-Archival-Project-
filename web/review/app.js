@@ -43,6 +43,29 @@ export function panelsFor(ui) {
   return state.features.panels.filter((p) => p.on && p.ui.includes(ui));
 }
 
+// A review answers two questions. Entries saved by these screens carry one word
+// (decision); entries saved by the main app carry retention and access separately.
+// Either way both answers are shown, so "keep + restrict" never reads as just "restrict".
+const LEGACY = { keep: ["keep", ""], keep_context: ["keep_context", ""], leave: ["leave", ""], exclude: ["exclude", ""],
+  restrict: ["", "restrict"], warn: ["", "warn"], redact: ["", "redact"], unsure: ["", ""] };
+export function reviewParts(x) {
+  if (!x || (!x.decision && x.retention == null && x.access_decision == null)) return null;
+  const split = x.retention != null || x.access_decision != null;
+  const [ret, acc] = split ? [x.retention || "", x.access_decision || ""] : (LEGACY[x.decision] || ["", ""]);
+  const needs = x.needs_review === true || (!split && x.decision === "unsure");
+  // The server counts a one-word "restrict"/"warn"/"redact" from these screens as finished.
+  return { ret, acc, needs, finished: x.review === "decided" || x.pending === false };
+}
+export function reviewHtml(x) {
+  const p = reviewParts(x);
+  if (!p) return "";
+  const word = (v) => esc(String(v).replace(/_/g, " "));
+  const part = (label, v) => `<span class="rv"><span class="muted">${label}:</span> ${v ? word(v) : '<span class="muted">not answered</span>'}</span>`;
+  const state = p.needs ? tag("pending: further review needed", "warn")
+    : (!p.ret || !p.acc) ? tag(p.finished ? "one question not answered" : "pending", "warn") : "";
+  return `<span class="review" data-testid="review-state">${part("retention", p.ret)} ${part("access", p.acc)} ${state}</span>`;
+}
+
 // ------------------------------------------------------------------ panels --
 export const PANELS = {
   preview(f, run) {
@@ -108,11 +131,19 @@ export const PANELS = {
   },
   facts(f) {
     const s = f.semantic || {};
-    return `<pre data-testid="facts">${esc(JSON.stringify({ format: s.format, handler: s.handler, size_bytes: s.size_bytes, dates_found: s.dates_found, ...s.facts }, null, 1))}</pre>`;
+    // Facts that were not found are left out instead of printed as null.
+    const all = { format: s.format, handler: s.handler, size_bytes: s.size_bytes, dates_found: s.dates_found, ...s.facts };
+    const known = Object.fromEntries(Object.entries(all).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length)));
+    return `<pre data-testid="facts">${esc(JSON.stringify(known, null, 1))}</pre>`;
   },
   history(f) {
     if (!f.history?.length) return `<p class="muted" data-testid="history-none">No decisions yet.</p>`;
-    return `<table data-testid="history">${f.history.map((h) => `<tr><td>${esc(h.at)}</td><td>${esc(h.reviewer)}</td><td>${tag(reviewLabel(h), reviewLabel(h).startsWith("pending") ? "warn" : "")}</td><td>${esc(h.relevance)}</td><td>${esc((h.sensitivity || []).join(", "))}</td><td>${esc(h.note)}</td></tr>`).join("")}</table>`;
+    const word = (v) => (v ? esc(String(v).replace(/_/g, " ")) : '<span class="muted">not answered</span>');
+    return `<table data-testid="history"><thead><tr><th>saved</th><th>reviewer</th><th>retention</th><th>access</th><th>state</th><th>relevance</th><th>sensitivity</th><th>note</th></tr></thead><tbody>${f.history.map((h) => {
+      const p = reviewParts(h) || { ret: "", acc: "", needs: false };
+      const st = p.needs ? tag("pending: further review needed", "warn") : (!p.ret || !p.acc) ? tag(p.finished ? "one question not answered" : "pending", "warn") : "finished";
+      return `<tr><td>${esc(h.at)}</td><td>${esc(h.reviewer)}</td><td>${word(p.ret)}</td><td>${word(p.acc)}</td><td>${st}</td><td>${esc(h.relevance)}</td><td>${esc((h.sensitivity || []).join(", "))}</td><td>${esc(h.note)}</td></tr>`;
+    }).join("")}</tbody></table>`;
   },
   label_fields(f) {
     const last = f.history?.[f.history.length - 1] || {};
@@ -165,7 +196,9 @@ export async function renderDetail(el, run, uid, ui) {
 
 function decisionBar(f) {
   const keys = Object.fromEntries(Object.entries(state.features.shortcuts).map(([k, v]) => [v, k]));
-  return `<section class="panel" data-testid="decision-bar"><h3>Decision</h3><div class="decide">${state.features.decisions.map((d) =>
+  const last = f.history?.[f.history.length - 1];
+  const now = last ? `<p data-testid="current-review">Current review: ${reviewHtml(last)}</p>` : `<p class="muted" data-testid="current-review">Not reviewed yet.</p>`;
+  return `<section class="panel" data-testid="decision-bar"><h3>Decision</h3>${now}<div class="decide">${state.features.decisions.map((d) =>
     `<button data-testid="decide-${esc(d)}" data-decision="${esc(d)}">${keys[d] ? `<u>${esc(keys[d])}</u> ` : ""}${esc(d.replace("_", " "))}</button>`).join("")}</div>
     <input data-testid="decision-note" placeholder="note (optional)" style="width:100%">
     <div class="status" data-testid="decision-status"></div></section>`;
@@ -182,8 +215,8 @@ export async function submitDecision(el, run, uid, decision, ui) {
   const status = el.querySelector("[data-testid=decision-status]");
   try {
     const saved = await api(`/api/runs/${encodeURIComponent(run)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    status.textContent = saved.pending ? `saved as pending: ${saved.decision} (further review needed; not counted as decided)`
-      : `saved: ${saved.decision}${saved.agrees_with_pipeline ? " (agrees with pipeline)" : " (differs from pipeline)"}`;
+    status.innerHTML = `saved: ${reviewHtml(saved)} ` + (saved.pending ? "(not counted as decided)"
+      : saved.agrees_with_pipeline ? "(agrees with pipeline)" : "(differs from pipeline)");
     status.className = "status";
     return saved;
   } catch (e) {

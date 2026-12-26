@@ -19,6 +19,8 @@ python scripts/run_triage.py --brief intake/ACC-SYN-2026-003.json --root <folder
 bash scripts/eval_all_synthetic.sh .venv/bin/python                                                    # score all four test accessions
 ```
 
+`--received YYYY-MM-DD` stamps the run with that date instead of today. File identifiers derive from the run date, so rebuilding a published run with the same identifiers needs the original date (`scripts/rebuild_demo_runs.sh` does this for the web demo).
+
 Originals are only read. Nothing is moved, changed, copied or deleted.
 
 ## The brief (`src/workbench/brief.py`)
@@ -72,7 +74,13 @@ One record per file: extractive title and summary (sentences from the file, neve
 
 Relevance is the existing clause scorer, plus a coverage score that rewards short, exact criteria ("Conservation reports", "Oral histories"), which the capped-overlap scorer cannot. List-shaped criteria are split into their items with the head noun kept ("Exhibit development files: research images, label copy…" becomes "exhibit research images", "exhibit label copy", …). Files are described in words for scoring, including what kind of thing they are (an `.las` file is survey data, a `.wav` is an audio recording).
 
-Each file then gets an **access** level (most restrictive of its strong cues, PII and any confident model category, under the brief's policy) and one **bucket**:
+Relevance is recorded twice. `band` and `score` are the review order, which an access instruction in the brief can raise so that sensitive material surfaces sooner. `collecting_band` and `collecting_score` are what the keep and drop criteria alone say, and `raised_by_access` marks a file whose review order was raised by an access instruction. The review screens show collecting value as relevance. Thresholds are the same for both (High from 0.55, Moderate from 0.30).
+
+Each file then gets an **access** level (`open`, `warn`, `redact`, `restricted` or `unresolved`: the most restrictive of its strong cues, PII and any confident model category, under the brief's policy) and one **bucket**.
+
+Access is `unresolved` when a model answered the sensitivity question with a label outside the category list, marked its answer uncertain or left the question unanswered, and plain code found nothing stricter. The file goes to `review` with the flags `access_unresolved` and `route_human`, and a person settles access. Only an explicit "none" from the model reads as no concern. `triage.csv` keeps the model's answer as given in `model_answer` (`not_asked`, `failed`, `no_answer`, `none`, `recognised`, `uncertain`, `unrecognised`), `model_category` and `model_reason`. A placeholder such as "No description provided." does not count as a model description.
+
+The buckets:
 
 | bucket | meaning |
 |---|---|
@@ -81,7 +89,7 @@ Each file then gets an **access** level (most restrictive of its strong cues, PI
 | redact_then_release | keep, release a redacted copy |
 | keep_core | relevant on its own merits |
 | keep_context | kept because of what it belongs with (below) |
-| review | the pipeline cannot decide: near-duplicate, weak cue, borderline score, unreadable format |
+| review | the pipeline cannot decide: near-duplicate, weak cue, borderline score, unreadable format, unresolved model answer |
 | unread | content not read yet (image, scan, audio), and nothing else points either way: waits for vision/OCR/ASR |
 | low_value | nothing in the brief points at it: candidate to leave |
 | exclude_duplicate / exclude_system | exact copies and OS clutter |
@@ -89,6 +97,8 @@ Each file then gets an **access** level (most restrictive of its strong cues, PI
 A file the pipeline could not read is never proposed as low value just because nothing was found.
 
 **Folder symmetry.** Records belong together. A low-value file moves to keep_context when it is a **companion** (same stem, another format), the **documents** for kept data (README, codebook, data dictionary in the same or parent folder), **referenced** by name in a kept file's text, in a **folder** that is substantially kept, or **similar** (keyword overlap) to a kept file beside it. Each records which kept file pulled it in. A brief's explicit drop criterion beats folder and similarity proximity.
+
+`triage.csv` has one row per file: `path`, `bucket`, `why`, `title`, `summary`, `keywords`, `categories`, `band`, `score`, `collecting_band`, `collecting_score`, `raised_by_access`, `access`, `access_why`, `model_answer`, `model_category`, `model_reason`, `flags`, `pulled_in_by`, `relevance_why`, `redacted_copy`, `folder`, `file_uid`. Runs made before 17 December 2026 lack the three collecting columns and the three model columns; the review server reads both.
 
 `folders.csv` rolls everything up by folder (share kept, restricted, review, keywords, years). At 100,000 files a person reviews folders first and files second.
 
@@ -114,6 +124,8 @@ The model budget (default 15% of files) is spent only on records that ask for it
 | containers flagged for expansion | 5/5 | 1/1 | 1/1 | n/a |
 | unreadable formats routed to a person | 6/8 | n/a | 1/1 | n/a |
 
+These figures predate the 2026-12-17 demo review fixes and were not re-run for them. Since then a rate with nothing to measure is reported as not applicable (`null` in the metrics JSON), and `eval_triage.py` also reports the counts behind each rate. The review server shows the same scoring in four groups (Routing, Visibility, Access, Selection); see [REVIEW_UI.md](REVIEW_UI.md).
+
 Read with care. The sensitivity cues were tuned while looking at 003; 001 and 002 were run afterwards without tuning on them, so their numbers are closer to what to expect on new material. 004 is a vision test: offline, every image correctly waits in `unread`, and nothing is lost or wrongly restricted. Its folder names give away the answers, so it is scored with `--no-path-cues`. What is left to catch is mostly photographs with camera-generated names (`IMG_0093.jpg`, `DSC_4471.jpg`), which need the vision model.
 
 ## Duplicate fixes from review (stage02a)
@@ -137,4 +149,4 @@ Gauri found two problems: specimen photos shot on the same layout matched each o
 - ASR for audio and video.
 - Crop and rotated near-duplicate detection.
 - Ingestion: Box pull (`box_fetch.py`) and Globus for large drives, pending the custody guidance from Brent West and Joanne Kaczmarek.
-- Review UI on Gauri's approved Figma design, reading `triage.csv` and `semantic_layer.jsonl`.
+- Review UI on Gauri's approved Figma design, reading `triage.csv` and `semantic_layer.jsonl`. Interim screens exist: see [REVIEW_UI.md](REVIEW_UI.md) and [LIVE_APP.md](LIVE_APP.md).

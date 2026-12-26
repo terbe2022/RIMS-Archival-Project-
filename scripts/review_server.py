@@ -12,24 +12,69 @@ or removed in one place and QA tests the API once:
 
     GET  /api/features                         which panels are on (web/review/features.json)
     GET  /api/runs                             run folders that have triage.csv
-    GET  /api/runs/<run>/summary               run.json
+    GET  /api/runs/<run>/summary               run.json, plus decided, pending and agreement
+    GET  /api/runs/<run>/dashboard             counts behind the Content review screen (web/app/)
     GET  /api/runs/<run>/folders               folders.csv
-    GET  /api/runs/<run>/files?bucket=&access=&folder=&flag=&q=&decided=&sort=&limit=&offset=
-    GET  /api/runs/<run>/files/<uid>           triage row + semantic record + decision history
+    GET  /api/runs/<run>/files?...             the file list; filters below, plus sort=, limit=, offset=
+    GET  /api/runs/<run>/files/<uid>           triage row + semantic record + decision history,
+                                               preview {available, reason}, model_description,
+                                               model_answer {state, category, reason}
     GET  /api/runs/<run>/files/<uid>/content   the original file, for preview (images, pdf, text)
     GET  /api/runs/<run>/files/<uid>/redacted?level=reading_room|open_web
-    GET  /api/runs/<run>/score                 pipeline and reviewers vs the answer key, if one exists
-    POST /api/runs/<run>/decisions             {file_uid, decision, ...}; appended, never edited
+    GET  /api/runs/<run>/score                 pipeline and reviewers vs the answer key, if one exists;
+                                               "groups" is the scorecard (Routing, Visibility, Access,
+                                               Selection), with null for a rate that has nothing to measure
+    POST /api/runs/<run>/decisions             a review of one file; appended, never edited
     GET  /api/runs/<run>/decisions             current decision per file
     GET  /api/runs/<run>/export.csv            pipeline output + latest human decision = labels
+    GET  /api/runs/<run>/bundle.zip            every run output, decisions.jsonl and decisions_export.csv
+    POST /api/runs/<run>/exports               the same download, asked for with {"by": reviewer} in the
+                                               body so the name is in no address; each download is logged
+    GET, POST /api/app/...                     intake, jobs and sources for the live app (src/workbench/jobs.py)
+    DELETE /api/app/jobs/<id>                  discard a job that never started (a failed upload)
+
+File-list filters (each count on the dashboard and the list behind it use the same rule):
+    bucket, access (open, warn, redact, restricted, unresolved), folder, flag, q (path, title,
+    summary and the model's title and description), view (sensitive, unable, attention, relevant),
+    band (high, mid, low, none, unable: collecting value, as on the relevance chart), category,
+    sens (strong cue category), cue (weak cue category), understood, assessed (described,
+    no_description, failed, not_sent), raised=yes, issue (a name under "issues" in /score),
+    decided (yes, no, pending), retention, access_decision, decision.
+
+A review (POST .../decisions) is {file_uid, ...} with either the older single
+`decision` (keep, keep_context, restrict, warn, redact, leave, exclude, unsure) or
+the two questions answered separately: `retention` (keep, keep_context, leave,
+exclude), `access_decision` (open, restrict, warn, redact) and `needs_review`
+(true or false). A question left out keeps its earlier answer; the single word
+from an older screen answers one question and likewise keeps the other. Optional:
+relevance, sensitivity (a list; "none" excludes every category, an empty list
+means unanswered), note, description_correction, reviewer, ui.
 
 Decisions are appended to <run>/decisions.jsonl. A changed mind is a second
-entry; the current state is the newest entry per file. Those decisions double
-as gold labels for model evaluation (export.csv has the same columns the
-evaluation scripts read).
+entry; the current state is the newest entry per file. Each entry holds file_uid,
+path, decision (a one-word summary), retention, access_decision, needs_review,
+answers (separate or single), pending, relevance, sensitivity, note,
+description_correction (when one was sent), reviewer, ui, pipeline_bucket,
+pipeline_access, agrees_with_pipeline, at and supersedes. A review is pending,
+and not counted as decided, when further review is asked for or, with separate
+answers, retention is unanswered. Entries written before the split carry only
+`decision` and are still read ("unsure" is pending).
 
-Binds to 127.0.0.1 only. There is no login: reach it through an SSH tunnel.
-Originals are served read-only and only from inside the run's recorded root.
+Finished decisions double as gold labels for model evaluation. export.csv has
+the columns path, bucket, access, band, score, decision, relevance, sensitivity,
+agrees_with_pipeline, reviewer, note, at, file_uid, retention, access_decision,
+review_status, description_correction, collecting_band, raised_by_access. A cell
+that a spreadsheet would run as a formula (starting = + - @) gets a leading apostrophe.
+
+Binds to 127.0.0.1 unless started with --public-demo, the only mode allowed on
+another host. There is no login: reach it through an SSH tunnel or a sign-in proxy.
+It answers only requests addressed to localhost, 127.0.0.1, [::1], the --host it
+was given, or a name passed with --allowed-host (repeatable; in --public-demo the
+check applies only when --allowed-host is given). A request that changes anything
+is refused if its Origin is another site, and JSON endpoints require
+Content-Type application/json. Folders in --runs whose names start with "_" or "."
+(upload staging) are never listed or served as runs. Originals are served
+read-only and only from inside the run's recorded root.
 """
 from __future__ import annotations
 
@@ -83,10 +128,19 @@ class RunCache:
         self.dir = runs_dir
         self._cache: dict[str, tuple[float, dict]] = {}
 
+    @staticmethod
+    def hidden(run: str) -> bool:
+        """Working folders (runs/_uploads/<job> holds what a visitor uploaded) are never
+        runs: an uploaded triage.csv and run.json there would otherwise be served as a
+        run whose recorded root the uploader chose, i.e. any file on this machine."""
+        return any(part.startswith(("_", ".")) for part in Path(run).parts)
+
     def list(self) -> list[dict]:
         out = []
         for p in sorted(self.dir.rglob("triage.csv")):
             run = p.parent.relative_to(self.dir).as_posix()
+            if self.hidden(run):
+                continue
             meta = {}
             if (p.parent / "run.json").exists():
                 meta = json.loads((p.parent / "run.json").read_text(encoding="utf-8"))
@@ -96,8 +150,12 @@ class RunCache:
         return out
 
     def get(self, run: str) -> dict:
+        if "\x00" in run:
+            raise KeyError(run)
         root = (self.dir / run).resolve()
         if self.dir.resolve() not in root.parents and root != self.dir.resolve():
+            raise KeyError(run)
+        if self.hidden(root.relative_to(self.dir.resolve()).as_posix()) or self.hidden(run):
             raise KeyError(run)
         tri = root / "triage.csv"
         if not tri.exists():
@@ -131,6 +189,45 @@ class RunCache:
 
 DRAIN_CEILING = 64 * 1024 * 1024      # largest refused request body read and dropped before replying
 
+
+class BadRequest(Exception):
+    """A request the server refuses with 400; the message is safe to show."""
+
+
+class _Limited:
+    """The request body as a stream that stops at Content-Length and counts what is left."""
+
+    def __init__(self, fh, n: int):
+        self.fh, self.left = fh, n
+
+    def read(self, k: int = -1) -> bytes:
+        if self.left <= 0:
+            return b""
+        chunk = self.fh.read(self.left if k is None or k < 0 else min(k, self.left))
+        self.left -= len(chunk)
+        return chunk
+
+
+def _host_name(value: str) -> str:
+    """Host header or URL authority without the port, lower case, IPv6 brackets removed."""
+    v = (value or "").strip().lower()
+    if v.startswith("["):
+        return v[1:v.find("]")] if "]" in v else v
+    return v.rsplit(":", 1)[0] if ":" in v else v
+
+
+def _csv_cell(v):
+    """A text cell that a spreadsheet would run as a formula is written as text (leading
+    apostrophe). File names, notes and reviewer names come from outside."""
+    return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+
+
+def _public_job(job: dict) -> dict:
+    """A job as the browser sees it: the folder's name, not its path on this machine."""
+    if isinstance(job, dict) and job.get("root"):
+        job = {**job, "root": Path(job["root"]).name}
+    return job
+
 def read_decisions(path: Path, bad: list | None = None) -> list[dict]:
     """Entries in order. Lines that are not a JSON object are skipped and, if `bad`
     is given, appended to it (line number, first 200 chars) so they stay visible."""
@@ -148,6 +245,93 @@ def read_decisions(path: Path, bad: list | None = None) -> list[dict]:
             out.append(e)
         elif bad is not None:
             bad.append({"line": n, "text": line[:200]})
+    return out
+
+
+class DecisionLog:
+    """A parsed decisions log, re-read only when the file on disk changes.
+
+    Every request used to parse the whole log again; the cost grew with the number
+    of reviews saved. The parse is kept per log and trusted while the file's
+    (mtime_ns, size) is what it was when it was read, so an edit made outside this
+    server is picked up on the next request. A save through the server appends to
+    the parse in memory. `entries`, `bad` and `state` are shared between requests:
+    read them, never change them. `state` is a new dict after every change, so
+    "is the same object" means "nothing was saved since"."""
+
+    def __init__(self):
+        self._logs: dict[str, tuple] = {}
+        self._guard = threading.Lock()
+
+    @staticmethod
+    def _stamp(path: Path):
+        try:
+            st = path.stat()
+        except OSError:
+            return None
+        return (st.st_mtime_ns, st.st_size)
+
+    def load(self, path: Path) -> tuple[list[dict], list[dict], dict[str, dict]]:
+        """(entries in order, unreadable lines, file_uid -> latest entry)."""
+        key, stamp = str(path), self._stamp(path)
+        with self._guard:
+            hit = self._logs.get(key)
+            if hit and hit[0] == stamp:
+                return hit[1], hit[2], hit[3]
+        bad: list[dict] = []
+        entries = read_decisions(path, bad)
+        state = current(entries)
+        # Stamp taken before the read: if the file changed while it was read, the
+        # stamps differ next time and it is read again.
+        with self._guard:
+            self._logs[key] = (stamp, entries, bad, state)
+        return entries, bad, state
+
+    def entries(self, path: Path) -> list[dict]:
+        return self.load(path)[0]
+
+    def state(self, path: Path) -> dict[str, dict]:
+        return self.load(path)[2]
+
+    def append(self, path: Path, entry: dict) -> None:
+        """Write one record and keep the parse in step. Caller holds _lock."""
+        key = str(path)
+        with self._guard:
+            hit = self._logs.get(key)
+        fresh = bool(hit) and hit[0] == self._stamp(path)
+        append_decision(path, entry)
+        with self._guard:
+            if fresh:
+                self._logs[key] = (self._stamp(path), hit[1] + [entry], hit[2],
+                                   {**hit[3], entry["file_uid"]: entry})
+            else:
+                self._logs.pop(key, None)
+
+
+LOG = DecisionLog()
+
+
+def record_export(root: Path, who: str, files: list[str]) -> dict:
+    """One line per download of a run's results, in the run's own folder (exports.jsonl)."""
+    rec = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "by": str(who or "")[:60], "files": files}
+    with _lock:
+        with open(root / "exports.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec) + "\n")
+    return rec
+
+
+def read_exports(root: Path) -> list[dict]:
+    f = root / "exports.jsonl"
+    if not f.exists():
+        return []
+    out = []
+    for line in open(f, encoding="utf-8", errors="replace"):
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(rec, dict):
+            out.append(rec)
     return out
 
 
@@ -241,7 +425,16 @@ def validate(d, known: dict) -> str | None:
 
 
 def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager | None" = None,
-                 public_demo: bool = False):
+                 public_demo: bool = False, allowed_hosts: "set[str] | None" = None):
+    # Names this server answers to. A page on another site can make the browser send
+    # requests here (and, by re-pointing its own name at 127.0.0.1, read the answers),
+    # so a request addressed to any other name is refused. A public demo sits behind a
+    # web front end under a name the server cannot know; it holds no private data, so
+    # it checks the name only when --allowed-host was given.
+    hosts = {h.lower() for h in (allowed_hosts or ())}
+    check_host = not public_demo or bool(hosts)
+    hosts |= LOOPBACK
+
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
             super().__init__(*a, directory=str(WEB), **kw)
@@ -282,8 +475,46 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
         def _err(self, code: int, msg: str) -> None:
             self._json(code, {"error": msg})
 
+        def _refused(self, write: bool = False) -> bool:
+            """Refuse a request that did not come from this app's own pages."""
+            host = self.headers.get("Host")
+            if check_host and host is not None and _host_name(host) not in hosts:
+                self._drop_body()
+                self._err(403, "this server does not answer to that host name")
+                return True
+            origin = self.headers.get("Origin")
+            if write and origin is not None:
+                if origin == "null" or urlparse(origin).netloc.lower() != (host or "").strip().lower():
+                    self._drop_body()
+                    self._err(403, "requests from another site are not accepted")
+                    return True
+            return False
+
+        def _drop_body(self) -> None:
+            try:
+                self._discard(max(0, int(self.headers.get("Content-Length") or 0)))
+            except ValueError:
+                self.close_connection = True
+
+        def _needs_type(self, want: str) -> bool:
+            """State-changing requests carry the type the app sends. A form on another
+            site can only send form types or text/plain, without asking first."""
+            got = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if got == want:
+                return False
+            self._drop_body()
+            self._err(415, f"Content-Type must be {want}")
+            return True
+
         # ------------------------------------------------------------ routing
+        def do_HEAD(self):
+            if self._refused():
+                return
+            return super().do_HEAD()
+
         def do_GET(self):
+            if self._refused():
+                return
             u = urlparse(self.path)
             parts = [unquote(p) for p in u.path.strip("/").split("/") if p]
             q = {k: v[-1] for k, v in parse_qs(u.query).items()}
@@ -300,22 +531,53 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                     return self._run_get(parts[2], parts[3:], q)
             except KeyError as e:
                 return self._err(404, f"not found: {e}")
+            except BadRequest as e:
+                return self._err(400, str(e))
             return self._err(404, "no such endpoint")
 
         def do_POST(self):
+            if self._refused(write=True):
+                return
             u = urlparse(self.path)
             parts = [unquote(p) for p in u.path.strip("/").split("/") if p]
             if len(parts) >= 3 and parts[:2] == ["api", "app"]:
                 try:
                     return self._app_post(parts[2:], {k: v[-1] for k, v in parse_qs(u.query).items()})
                 except KeyError as e:
+                    self._drop_unread()
                     return self._err(404, f"not found: {e}")
-                except JobError as e:
+                except (JobError, BadRequest) as e:
+                    self._drop_unread()
                     return self._err(400, str(e))
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "exports":
+                # The download, asked for with the reviewer's name in the body: a name in
+                # the address would be kept in browser history and server logs.
+                try:
+                    data = cache.get(parts[2])
+                except KeyError:
+                    self._drop_body()
+                    return self._err(404, "no such run")
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    return self._err(400, "bad Content-Length")
+                if n < 0 or n > 2000:
+                    self._discard(n)
+                    return self._err(400, "body too large")
+                if self._needs_type("application/json"):
+                    return
+                try:
+                    d = json.loads(self.rfile.read(n) or b"{}")
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    return self._err(400, "body is not JSON")
+                if not isinstance(d, dict) or not isinstance(d.get("by", ""), str):
+                    return self._err(400, "by must be a string")
+                return self._bundle(parts[2], data, data["root"] / "decisions.jsonl", d.get("by", ""))
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "decisions":
                 try:
                     data = cache.get(parts[2])
                 except KeyError:
+                    self._drop_body()
                     return self._err(404, "no such run")
                 try:
                     n = int(self.headers.get("Content-Length") or 0)
@@ -324,6 +586,8 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                 if n <= 0 or n > 20000:
                     self._discard(n)
                     return self._err(400, "body missing or too large")
+                if self._needs_type("application/json"):
+                    return
                 try:
                     d = json.loads(self.rfile.read(n))
                 except (json.JSONDecodeError, UnicodeDecodeError):
@@ -341,7 +605,7 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                          "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
                 log = data["root"] / "decisions.jsonl"
                 with _lock:
-                    prior = current(read_decisions(log)).get(d["file_uid"])
+                    prior = LOG.state(log).get(d["file_uid"])
                     entry["supersedes"] = prior["at"] if prior else None
                     # A screen without the label controls does not send relevance or
                     # sensitivity; keep the earlier labels rather than blanking them (R13).
@@ -359,6 +623,15 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                     else:
                         ret, acc = _LEGACY[d["decision"]]
                         needs = d["decision"] == "unsure"
+                        if prior and d["decision"] != "unsure":
+                            # An older screen sends one word, which answers one of the two
+                            # questions. The other keeps what was saved before: pressing
+                            # "keep" there must not erase a restriction set in the app.
+                            was = axes(prior)
+                            ret, acc = ret or was[0], acc or was[1]
+                            if prior.get("answers") == "separate":
+                                needs = was[2]       # "further review needed" was set on purpose; a word does not clear it
+                            split = prior.get("answers") == "separate" or bool(ret and acc)
                     if not (ret or acc or needs):
                         return self._err(400, "answer retention or access, or mark further review needed")
                     entry.update({"retention": ret, "access_decision": acc, "needs_review": needs,
@@ -368,8 +641,25 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                         entry["description_correction"] = d["description_correction"] or ""
                     entry["pending"] = pending(entry)
                     entry["agrees_with_pipeline"] = _agrees(entry, row)
-                    append_decision(log, entry)
+                    LOG.append(log, entry)
                 return self._json(201, entry)
+            return self._err(404, "no such endpoint")
+
+        def do_DELETE(self):
+            if self._refused(write=True):
+                return
+            self._drop_body()
+            parts = [unquote(p) for p in urlparse(self.path).path.strip("/").split("/") if p]
+            if len(parts) == 4 and parts[:3] == ["api", "app", "jobs"]:
+                if jobs is None:
+                    return self._err(404, "not found: live runs are off on this server (start it with --live)")
+                try:
+                    jobs.discard(parts[3])
+                except KeyError as e:
+                    return self._err(404, f"not found: {e}")
+                except JobError as e:
+                    return self._err(400, str(e))
+                return self._json(200, {"deleted": parts[3]})
             return self._err(404, "no such endpoint")
 
         # --------------------------------------------------------------- app
@@ -391,43 +681,70 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
             if rest == ["profiles"]:
                 return self._json(200, jobs.profiles())
             if rest == ["jobs"]:
-                return self._json(200, jobs.list())
+                return self._json(200, [_public_job(j) for j in jobs.list()])
             if len(rest) >= 2 and rest[0] == "jobs":
                 if len(rest) == 2:
-                    return self._json(200, jobs.get(rest[1]))
+                    return self._json(200, _public_job(jobs.get(rest[1])))
                 if rest[2:] == ["progress"]:
-                    return self._json(200, jobs.progress(rest[1]))
+                    prog = jobs.progress(rest[1])
+                    return self._json(200, {**prog, "job": _public_job(prog["job"])})
                 if rest[2:] == ["exports"]:
-                    return self._json(200, jobs.exports(rest[1]))
+                    jobs.get(rest[1])
+                    return self._json(200, read_exports(jobs.live / rest[1]))
             raise KeyError("/".join(rest))
 
-        def _body(self, limit: int) -> bytes:
+        def _length(self, limit: int, empty_ok: bool = False) -> int:
             try:
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 raise JobError("bad Content-Length")
+            if n == 0 and empty_ok and self.headers.get("Content-Length") is not None:
+                return 0          # an empty file is a file: a folder with a .keep in it must upload
             if n <= 0 or n > limit:
                 self._discard(n)
                 raise JobError("body missing or too large")
+            return n
+
+        def _body(self, limit: int) -> bytes:
+            n = self._length(limit)
+            self._unread = None
             return self.rfile.read(n)
+
+        _unread = None
+
+        def _drop_unread(self) -> None:
+            """After a refusal part-way through an upload, drop what was not read."""
+            src, self._unread = self._unread, None
+            if src is not None and src.left > 0:
+                self._discard(src.left)
 
         def _app_post(self, rest: list[str], q: dict):
             if jobs is None:
                 raise KeyError("live runs are off on this server (start it with --live)")
             if rest == ["jobs"]:
+                n = self._length(200_000)
+                if self._needs_type("application/json"):
+                    return
                 try:
-                    body = json.loads(self._body(200_000))
+                    body = json.loads(self.rfile.read(n))
                 except (json.JSONDecodeError, UnicodeDecodeError):
                     raise JobError("body is not JSON")
-                return self._json(201, jobs.create(body))
+                return self._json(201, _public_job(jobs.create(body)))
             if len(rest) == 3 and rest[0] == "jobs" and rest[2] == "files":
-                return self._json(200, jobs.add_file(rest[1], q.get("path", ""), self._body(jobs.max_upload)))
+                # Written to disk in pieces as it arrives; never held whole in memory.
+                self._unread = _Limited(self.rfile, self._length(jobs.max_upload, empty_ok=True))
+                job = jobs.add_stream(rest[1], q.get("path", ""), self._unread, self._unread.left)
+                self._drop_unread()
+                return self._json(200, _public_job(job))
             if len(rest) == 3 and rest[0] == "jobs" and rest[2] == "start":
-                return self._json(200, jobs.start(rest[1]))
+                self._drop_body()
+                return self._json(200, _public_job(jobs.start(rest[1])))
+            self._drop_body()
             raise KeyError("/".join(rest))
 
-        def _bundle(self, run: str, data, log, q):
-            """Everything a run produced plus the current human decisions, as one zip."""
+        def _bundle(self, run: str, data, log, by: str = ""):
+            """Everything a run produced plus the current human decisions, as one zip.
+            Every download is written to the run's export log, whoever made the run."""
             import zipfile
             buf = io.BytesIO()
             names = []
@@ -445,11 +762,10 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                             z.write(f, f.relative_to(data["root"]).as_posix())
                 z.writestr("decisions_export.csv", self._export_csv(data, log))
                 names.append("decisions_export.csv")
-            if jobs is not None and run.startswith(jobs.live_subdir + "/"):
-                try:
-                    jobs.record_export(run.split("/", 1)[1], q.get("by", ""), names)
-                except OSError:
-                    pass
+            try:
+                record_export(data["root"], by, names)
+            except OSError:
+                pass
             body = buf.getvalue()
             self.send_response(200)
             self.send_header("Content-Type", "application/zip")
@@ -463,14 +779,14 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
             data = cache.get(run)
             log = data["root"] / "decisions.jsonl"
             if rest == ["dashboard"]:
-                return self._json(200, dashboard(data, current(read_decisions(log))))
+                return self._json(200, dashboard(data, LOG.state(log)))
             if rest == ["bundle.zip"]:
-                return self._bundle(run, data, log, q)
+                return self._bundle(run, data, log, q.get("by", ""))
             if rest == ["summary"]:
                 s = dict(data["meta"])
-                dec = current(read_decisions(log))
-                bad = []
-                dec = current(read_decisions(log, bad))
+                if s.get("root"):
+                    s["root"] = Path(str(s["root"])).name     # the folder's name, not its path on this machine
+                _, bad, dec = LOG.load(log)
                 s["log_bad_lines"] = len(bad)
                 dec = {u: e for u, e in dec.items() if u in data["by_uid"]}
                 done = [e for e in dec.values() if not pending(e)]
@@ -481,9 +797,11 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
             if rest == ["folders"]:
                 return self._json(200, data["folders"])
             if rest == ["decisions"]:
-                return self._json(200, current(read_decisions(log)))
+                return self._json(200, LOG.state(log))
+            if rest == ["exports"]:
+                return self._json(200, read_exports(data["root"]))
             if rest == ["score"]:
-                return self._json(200, score_run(data, key_for(data, run, labels_dir), current(read_decisions(log))))
+                return self._json(200, score_run(data, key_for(data, run, labels_dir), LOG.state(log)))
             if rest == ["export.csv"]:
                 return self._export(data, log)
             if rest == ["files"]:
@@ -493,7 +811,7 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                 if uid not in data["by_uid"]:
                     raise KeyError(uid)
                 if len(rest) == 2:
-                    hist = [e for e in read_decisions(log) if e["file_uid"] == uid]
+                    hist = [e for e in LOG.entries(log) if e["file_uid"] == uid]
                     sem = data["sem"].get(uid)
                     return self._json(200, {"triage": data["by_uid"][uid], "semantic": sem,
                                             "model_description": _triage.model_description(sem or {}),
@@ -507,7 +825,7 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
             raise KeyError("/".join(rest))
 
         def _files(self, data, log, q, run=""):
-            dec = current(read_decisions(log))
+            dec = LOG.state(log)
             rows = data["rows"]
             if q.get("bucket"):
                 want = set(q["bucket"].split(","))
@@ -574,7 +892,10 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
             else:
                 rows = sorted(rows, key=lambda r: (order.get(r["bucket"], 99), -r["score"], r["path"]))
             total = len(rows)
-            off, lim = int(q.get("offset", 0)), min(int(q.get("limit", 200)), 2000)
+            try:
+                off, lim = max(0, int(q.get("offset", 0))), max(0, min(int(q.get("limit", 200)), 2000))
+            except ValueError:
+                raise BadRequest("offset and limit must be whole numbers")
             page = []
             for r in rows[off:off + lim]:
                 item = {k: r.get(k) for k in ("file_uid", "path", "folder", "title", "bucket", "access", "band",
@@ -660,17 +981,22 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
             self.wfile.write(body)
 
         def _export_csv(self, data, log) -> str:
-            dec = current(read_decisions(log))
+            dec = LOG.state(log)
             buf = io.StringIO()
             cols = ["path", "bucket", "access", "band", "score", "decision", "relevance", "sensitivity",
                     "agrees_with_pipeline", "reviewer", "note", "at", "file_uid",
-                    "retention", "access_decision", "review_status", "description_correction"]
+                    "retention", "access_decision", "review_status", "description_correction",
+                    # `band` and `score` are the review order, which an access instruction can
+                    # raise; these two say what the collecting value is on its own (finding 08).
+                    "collecting_band", "raised_by_access"]
             w = csv.DictWriter(buf, fieldnames=cols)
             w.writeheader()
             for r in data["rows"]:
                 d = dec.get(r["file_uid"], {})
                 ret, acc, _ = axes(d) if d else ("", "", False)
-                w.writerow({"path": r["path"], "bucket": r["bucket"], "access": r["access"], "band": r["band"],
+                w.writerow({k: _csv_cell(v) for k, v in {
+                            "collecting_band": _cband(r), "raised_by_access": _truthy(r.get("raised_by_access")),
+                            "path": r["path"], "bucket": r["bucket"], "access": r["access"], "band": r["band"],
                             "score": r["score"], "decision": d.get("decision", ""), "relevance": d.get("relevance", ""),
                             "retention": ret, "access_decision": acc,
                             "review_status": ("pending" if pending(d) else "decided") if d else "",
@@ -678,7 +1004,7 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                             "sensitivity": ";".join(d.get("sensitivity") or []),
                             "agrees_with_pipeline": d.get("agrees_with_pipeline", ""),
                             "reviewer": d.get("reviewer", ""), "note": d.get("note", ""), "at": d.get("at", ""),
-                            "file_uid": r["file_uid"]})
+                            "file_uid": r["file_uid"]}.items()})
             return buf.getvalue()
 
     return Handler
@@ -760,8 +1086,8 @@ VIEWS = {"sensitive": _sensitive, "unable": _unable, "attention": _attention,
          "relevant": lambda r, s: relevance_group(r, s) == "high"}
 
 
-def dashboard(data: dict, decisions: dict) -> dict:
-    """The counts behind the Content review screen. A file can count in several cards."""
+def _row_counts(data: dict) -> dict:
+    """The dashboard counts that depend only on the run's files, not on reviews."""
     from collections import Counter
     rows, sem = data["rows"], data["sem"]
 
@@ -784,13 +1110,6 @@ def dashboard(data: dict, decisions: dict) -> dict:
             if isinstance(c, dict):
                 (sens if c.get("strength") == "strong" else weak)[c.get("category")] += 1
     cats = Counter(c for r in rows for c in (r.get("categories") or []))
-    known = {r["file_uid"] for r in rows}
-    decisions = {u: d for u, d in decisions.items() if u in known}
-    done = {u: d for u, d in decisions.items() if not pending(d)}
-    decided = Counter(d.get("decision") for d in decisions.values())
-    by_ret = Counter(axes(d)[0] for d in decisions.values() if axes(d)[0])
-    by_acc = Counter(axes(d)[1] for d in decisions.values() if axes(d)[1])
-    agree = sum(1 for d in done.values() if d.get("agrees_with_pipeline"))
     return {
         "total": len(rows),
         "cards": {"high_relevance": rel.get("high", 0), "possible_sensitivity": sum(map(sensitive, rows)),
@@ -804,6 +1123,59 @@ def dashboard(data: dict, decisions: dict) -> dict:
         "model_assessment": dict(Counter(model_assessment(sem.get(r["file_uid"]) or {}) for r in rows)),
         "raised_by_access": sum(1 for r in rows if _truthy(r.get("raised_by_access"))),
         "categories": dict(cats.most_common(15)),
+    }
+
+
+def dashboard(data: dict, decisions: dict, *, fresh: bool = False) -> dict:
+    """The counts behind the Content review screen. A file can count in several cards.
+
+    The counts over the run's files are worked out once per loaded run (the run is
+    loaded again when its triage.csv changes) and only the review progress is counted
+    per request. `fresh=True` recounts everything; the result is the same."""
+    from collections import Counter
+    rows = data["rows"]
+    counts = None if fresh else data.get("_row_counts")
+    if counts is None:
+        counts = _row_counts(data)
+        if not fresh:
+            data["_row_counts"] = counts
+    known = data.get("by_uid")
+    if known is None:
+        known = {r["file_uid"] for r in rows}
+    decisions = {u: d for u, d in decisions.items() if u in known}
+    done = {u: d for u, d in decisions.items() if not pending(d)}
+    decided = Counter(d.get("decision") for d in decisions.values())
+    by_ret = Counter(axes(d)[0] for d in decisions.values() if axes(d)[0])
+    by_acc = Counter(axes(d)[1] for d in decisions.values() if axes(d)[1])
+    agree = sum(1 for d in done.values() if d.get("agrees_with_pipeline"))
+    out = _dashboard(data, counts, rows, decisions, done, decided, by_ret, by_acc, agree)
+    r = _intake_restriction(data)
+    if r:
+        out["intake_restriction"] = r
+    return out
+
+
+def _intake_restriction(data: dict) -> dict | None:
+    """What the intake form said about restrictions, for a run started from the app.
+    The status is shown with the run even when no details were given."""
+    if "_intake_restriction" not in data:
+        got = None
+        f = Path(data["root"]) / "intake.json" if data.get("root") else None
+        if f is not None and f.exists():
+            try:
+                form = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                form = None
+            if isinstance(form, dict) and (form.get("restriction_status") or form.get("restriction_details")):
+                got = {"status": str(form.get("restriction_status") or ""),
+                       "details": str(form.get("restriction_details") or "")}
+        data["_intake_restriction"] = got
+    return data["_intake_restriction"]
+
+
+def _dashboard(data, counts, rows, decisions, done, decided, by_ret, by_acc, agree) -> dict:
+    return {
+        **counts,
         # decided = retention answered and no further review asked for; pending = a review
         # was saved but is not finished; open = nothing saved. The three add up to total.
         "review": {"decided": len(done), "pending": len(decisions) - len(done),
@@ -817,26 +1189,49 @@ def dashboard(data: dict, decisions: dict) -> dict:
 
 
 def _agrees(entry: dict, row: dict) -> bool:
-    """Does the review agree with the suggested outcome? An access suggestion is compared
-    with the access answer and a retention suggestion with the retention answer, so
-    "exclude" plus "redact" on a system file still agrees about the exclusion."""
+    """Does the review agree with the suggested outcome?
+
+    A suggestion that limits access (restricted, statement, redact) is agreed with
+    when the access answer is that limit, whatever was decided about retention.
+    A retention suggestion (keep, low value, exclude) carries no limit, so it is
+    agreed with when retention matches and the reviewer added no limit of their own:
+    "keep" plus "restrict" on a file suggested as an open keep is a disagreement."""
     ret, acc, _ = axes(entry)
     expect = {"restricted": "restrict", "keep_with_warning": "warn", "redact_then_release": "redact",
               "keep_core": "keep", "keep_context": "keep_context", "low_value": "leave",
               "exclude_duplicate": "exclude", "exclude_system": "exclude"}.get(row["bucket"])
     if expect in ("restrict", "warn", "redact"):
         return acc == expect
+    if acc in ("restrict", "warn", "redact"):
+        return False
     if ret == "keep_context" and row["bucket"] == "keep_core":
         return True
     return bool(expect) and ret == expect
 
 
-def score_run(data: dict, key_file: Path, decisions: dict) -> dict:
+def score_run(data: dict, key_file: Path, decisions: dict, *, fresh: bool = False) -> dict:
     """Pipeline vs answer key (same rules as eval_triage.py), plus reviewer decisions vs the key.
 
-    Issues come back with file_uid so the workbench can jump to the file."""
+    Issues come back with file_uid so the workbench can jump to the file.
+
+    The result is kept with the loaded run and returned again while the answer key
+    on disk and the saved reviews are what they were: the list filter `?issue=` and
+    the scorecard asked for it on every request. Treat the result as read-only.
+    `fresh=True` works it out again; the result is the same."""
     if not key_file.exists():
         raise KeyError(f"no answer key for this run ({key_file.parent.name})")
+    st = key_file.stat()
+    stamp = (str(key_file), st.st_mtime_ns, st.st_size)
+    hit = None if fresh else data.get("_score")
+    if hit and hit[0] == stamp and hit[1] is decisions:
+        return hit[2]
+    m = _score_run(data, key_file, decisions)
+    if not fresh:
+        data["_score"] = (stamp, decisions, m)
+    return m
+
+
+def _score_run(data: dict, key_file: Path, decisions: dict) -> dict:
     labels = [json.loads(l) for l in open(key_file, encoding="utf-8") if l.strip()]
     run = {}
     for r in data["rows"]:
@@ -874,7 +1269,9 @@ def score_run(data: dict, key_file: Path, decisions: dict) -> dict:
                 vis["restrict_expected_not_in_need_attention"].append(item)
     m["issues"].update(vis)
     m["groups"] = score_groups(m, n_sens, n_restrict)
-    rev = eval_triage.score_reviewers(labels, decisions)
+    # Reviews of files that are not in this run (a log copied from elsewhere, a file
+    # since removed) are not this run's reviews; the dashboard leaves them out too.
+    rev = eval_triage.score_reviewers(labels, {u: d for u, d in decisions.items() if u in data["by_uid"]})
     m["reviewers"] = rev
     return m
 
@@ -888,7 +1285,10 @@ def score_groups(m: dict, n_sens: int, n_restrict: int) -> list[dict]:
         return f"{hit} of {of} ({hit / of:.0%})" if of else na
 
     def row(label, value, issue=None, note=""):
-        n = len(m["issues"].get(issue, [])) if issue else 0
+        # The number beside a row's link is the length of the list the link opens.
+        # A labelled file missing from the run is in no list of files; it is counted
+        # in the row's value and under "Labelled files missing from the run".
+        n = sum(1 for i in m["issues"].get(issue, []) if not isinstance(i, dict) or i.get("file_uid")) if issue else 0
         value = na if value == "n/a" else value
         return {"label": label, "value": value, "issue": issue if n else None, "issue_count": n, "note": note}
 
@@ -933,15 +1333,33 @@ def key_for(data: dict, run: str, labels_dir: Path) -> Path:
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 
+class ReviewServer(ThreadingHTTPServer):
+    # A browser opens several connections at once and a team shares one server; the
+    # default queue of 5 waiting connections resets the rest.
+    request_queue_size = 64
+
+    def handle_error(self, request, client_address):
+        """A browser that stops a download or leaves the page closes its connection.
+        That is not an error of this server and gets no traceback."""
+        if isinstance(_sys.exc_info()[1], (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def serve(runs: Path, port: int, host: str = "127.0.0.1", labels: Path = LABELS,
-          jobs: "JobManager | None" = None, public_demo: bool = False) -> ThreadingHTTPServer:
+          jobs: "JobManager | None" = None, public_demo: bool = False,
+          *, allowed_hosts: "list[str] | None" = None) -> ThreadingHTTPServer:
     # Review data can include restricted files; the server is reached through an SSH
     # tunnel or a sign-in proxy. An empty host would listen on every interface (review R4).
     # Only a public demo (sample sources and visitors' own uploads, nothing else) may
     # listen on a non-loopback address, e.g. inside a container behind a web front end.
     if host not in LOOPBACK and not public_demo:
         raise ValueError(f"review server binds to loopback only, not {host!r} (non-loopback needs --public-demo)")
-    return ThreadingHTTPServer((host, port), make_handler(RunCache(runs), labels, jobs, public_demo))
+    names = {_host_name(h) for h in (allowed_hosts or ())}
+    if host and host not in ("0.0.0.0", "::"):
+        names.add(_host_name(host) if not host.count(":") > 1 else host.lower())
+    return ReviewServer((host, port), make_handler(RunCache(runs), labels, jobs, public_demo,
+                                                          names if (allowed_hosts or not public_demo) else None))
 
 
 def main() -> int:
@@ -954,6 +1372,9 @@ def main() -> int:
     ap.add_argument("--public-demo", action="store_true",
                     help="show only demo sources; required to listen on a non-loopback host")
     ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--allowed-host", action="append", default=[], metavar="NAME",
+                    help="another host name this server answers to, e.g. the name of the sign-in proxy in front "
+                         "of it (repeatable). Requests addressed to any other name are refused.")
     ap.add_argument("--allow-remote", action="store_true", help="allow remote model profiles (e.g. lumen) in the app")
     ap.add_argument("--max-upload-mb", type=int, default=500)
     ap.add_argument("--local-folders", action="store_true",
@@ -966,7 +1387,7 @@ def main() -> int:
                         max_upload_mb=args.max_upload_mb,
                         local_folders=args.local_folders and args.host in LOOPBACK)
     httpd = serve(Path(args.runs), args.port, host=args.host, labels=Path(args.labels), jobs=jm,
-                  public_demo=args.public_demo)
+                  public_demo=args.public_demo, allowed_hosts=args.allowed_host)
     print(f"review server on http://{args.host}:{args.port}/app/  (runs: {args.runs}; live runs "
           f"{'on' if jm else 'off'}{'; public demo' if args.public_demo else ''})")
     httpd.serve_forever()

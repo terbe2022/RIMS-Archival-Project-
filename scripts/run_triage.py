@@ -21,8 +21,19 @@ Stages:
     9  write        semantic_layer.jsonl, triage.csv, folders.csv, ranked.csv,
                     pii_locations.csv, run.json, REPORT.md
 
+triage.csv columns: path, bucket, why, title, summary, keywords, categories,
+band, score (review order), collecting_band, collecting_score, raised_by_access
+(collecting value apart from review order), access (open | warn | redact |
+restricted | unresolved), access_why, model_answer, model_category,
+model_reason (the model's sensitivity answer as given), flags, pulled_in_by,
+relevance_why, redacted_copy, folder, file_uid.
+
 Offline by default. --model-profile picks a backend from
 config/model_profiles.json; remote profiles also need --allow-remote.
+--reuse-model-outputs re-triages with the model answers of an earlier run and
+calls no model. --received YYYY-MM-DD stamps the run with that date instead of
+today; file identifiers derive from it, so a rebuild of a published run passes
+the original date.
 Originals are only read, never moved, changed or copied.
 """
 from __future__ import annotations

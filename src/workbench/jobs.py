@@ -30,6 +30,7 @@ server down with it.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -79,7 +80,7 @@ def _safe_rel(rel: str) -> PurePosixPath:
     rel = (rel or "").replace("\\", "/")
     p = PurePosixPath(rel)
     if not rel or rel.startswith("/") or any(part in ("", ".", "..") for part in rel.split("/")) \
-            or ":" in p.parts[0]:
+            or ":" in p.parts[0] or any(ord(c) < 32 or ord(c) == 127 for c in rel):
         raise JobError(f"unsafe path {rel!r}")
     return p
 
@@ -98,6 +99,13 @@ def intake_to_brief(intake: dict, job_id: str, purpose: str, profile: str) -> di
         g["vocabulary"] and f"Vocabulary: {g['vocabulary']}",
         g["other_notes"], g["other_context"]) if x)
     protect = " ".join(x for x in (g["restriction_details"],) if x)
+    # The status answer travels with the run even when no details were typed: "Known
+    # restrictions" with an empty details box used to vanish, and the run then read as
+    # if nobody had said anything about access. It is recorded, not turned into a rule.
+    notes = "submitted through the web app"
+    if g["restriction_status"]:
+        notes += f". Restriction status given at intake: {g['restriction_status']}" + \
+                 ("" if g["restriction_details"] else " (no details given)")
     return {
         "id": g["accession_id"] or job_id,
         "purpose": purpose,
@@ -109,7 +117,8 @@ def intake_to_brief(intake: dict, job_id: str, purpose: str, profile: str) -> di
         "drop": g["out_of_scope"],
         "protect": protect,
         "model_profile": profile,
-        "notes": "submitted through the web app",
+        "restriction_status": g["restriction_status"],
+        "notes": notes,
     }
 
 
@@ -132,6 +141,7 @@ class JobManager:
         # their own computer. Never on a shared or public server.
         self.local_folders = bool(local_folders) and not public_demo
         self._lock = threading.Lock()
+        self._upload_locks: dict[str, threading.Lock] = {}
         self._queue: list[str] = []
         self._wake = threading.Event()
         self._recover()
@@ -248,46 +258,121 @@ class JobManager:
         return job
 
     def add_file(self, job_id: str, rel: str, data: bytes) -> dict:
-        job = self.get(job_id)
-        if job["source"]["kind"] != "upload" or job["status"] != "draft":
-            raise JobError("files can only be added to a draft upload job")
-        if job["bytes_received"] + len(data) > self.max_upload:
-            raise JobError(f"upload limit is {self.max_upload // (1024 * 1024)} MB per job")
-        root = Path(job["root"])
-        p = _safe_rel(rel)
-        if p.suffix.lower() == ".zip":
-            n, size = self._unzip(data, root, self.max_upload - job["bytes_received"])
-        else:
-            dest = root.joinpath(*p.parts)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(data)
-            n, size = 1, len(data)
+        import io
+        return self.add_stream(job_id, rel, io.BytesIO(data), len(data))
+
+    def add_stream(self, job_id: str, rel: str, src, length: int) -> dict:
+        """Add one uploaded file (or the members of one zip) to a draft job.
+
+        `src` is read in pieces and written straight to disk, so an upload is never
+        held whole in memory. Uploads to one job run one at a time: the size check
+        and the count that follows it cannot be overtaken by a second upload.
+        """
+        self.get(job_id)                                   # unknown job: KeyError before any lock is made
         with self._lock:
+            gate = self._upload_locks.setdefault(job_id, threading.Lock())
+        with gate:
             job = self.get(job_id)
-            job["files_received"] += n
-            job["bytes_received"] += size
-            self._save(job)
-        return job
+            if job["source"]["kind"] != "upload" or job["status"] != "draft":
+                raise JobError("files can only be added to a draft upload job")
+            if job["bytes_received"] + length > self.max_upload:
+                raise JobError(f"upload limit is {self.max_upload // (1024 * 1024)} MB per job")
+            root = Path(job["root"])
+            p = _safe_rel(rel)
+            self.uploads.mkdir(parents=True, exist_ok=True)
+            tmp = self.uploads / f".incoming-{job_id}-{uuid.uuid4().hex[:8]}"
+            try:
+                got = 0
+                with open(tmp, "wb") as fh:
+                    while got < length:
+                        chunk = src.read(min(65536, length - got))
+                        if not chunk:
+                            break
+                        fh.write(chunk)
+                        got += len(chunk)
+                if got != length:
+                    raise JobError("the upload ended early")
+                if p.suffix.lower() == ".zip":
+                    try:
+                        n, size = self._unzip(tmp, root, self.max_upload - job["bytes_received"])
+                    except zipfile.BadZipFile:
+                        raise JobError("that zip file cannot be read")
+                else:
+                    dest = root.joinpath(*p.parts)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(tmp, dest)
+                    n, size = 1, length
+            finally:
+                tmp.unlink(missing_ok=True)
+            with self._lock:
+                job = self.get(job_id)
+                job["files_received"] += n
+                job["bytes_received"] += size
+                self._save(job)
+            return job
 
     @staticmethod
-    def _unzip(data: bytes, root: Path, budget: int) -> tuple[int, int]:
+    def _unzip(data, root: Path, budget: int) -> tuple[int, int]:
+        """`data` is the zip's bytes or the path of the zip on disk.
+
+        All or nothing: every member name is checked before anything is written, and
+        the members are unpacked beside the job's folder and moved in only when all of
+        them came out whole. A refused or damaged zip leaves no file behind."""
         import io
         n = size = 0
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            members = [m for m in z.infolist() if not m.is_dir()]
-            if sum(m.file_size for m in members) > budget:
-                raise JobError("the zip expands past the upload limit")
-            for m in members:
-                p = _safe_rel(m.filename)
-                if p.parts[0] == "__MACOSX":
-                    continue
+        stage = root.parent / f".unzip-{uuid.uuid4().hex[:8]}"
+        try:
+            with zipfile.ZipFile(io.BytesIO(data) if isinstance(data, (bytes, bytearray)) else data) as z:
+                members = [m for m in z.infolist() if not m.is_dir()]
+                if sum(m.file_size for m in members) > budget:
+                    raise JobError("the zip expands past the upload limit")
+                plan = [(m, p) for m, p in ((m, _safe_rel(m.filename)) for m in members) if p.parts[0] != "__MACOSX"]
+                if not plan:
+                    raise JobError("that zip file holds no files")
+                for m, p in plan:
+                    dest = stage.joinpath(*p.parts)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    with z.open(m) as src, open(dest, "wb") as fh:
+                        shutil.copyfileobj(src, fh)
+            for m, p in plan:
                 dest = root.joinpath(*p.parts)
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                with z.open(m) as src, open(dest, "wb") as fh:
-                    shutil.copyfileobj(src, fh)
+                os.replace(stage.joinpath(*p.parts), dest)
                 n += 1
                 size += m.file_size
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
         return n, size
+
+    DRAFT_KEPT_HOURS = 24
+
+    def discard(self, job_id: str) -> None:
+        """Remove an intake that was never started, with anything uploaded to it.
+        A job that was queued or ran is a record of work and stays."""
+        self.get(job_id)
+        with self._lock:
+            gate = self._upload_locks.setdefault(job_id, threading.Lock())
+        with gate:
+            with self._lock:
+                job = self.get(job_id)
+                if job["status"] != "draft":
+                    raise JobError("only an intake that was never started can be deleted")
+                shutil.rmtree(self.live / job_id, ignore_errors=True)
+                if job["source"]["kind"] == "upload":
+                    shutil.rmtree(self.uploads / job_id, ignore_errors=True)
+                self._upload_locks.pop(job_id, None)
+
+    def _stale(self, job: dict) -> bool:
+        """An upload intake with no file in it a day after it was made: an upload that
+        failed or was refused and never retried. It holds nothing to lose."""
+        if job.get("status") != "draft" or (job.get("source") or {}).get("kind") != "upload" \
+                or job.get("files_received"):
+            return False
+        try:
+            made = datetime.fromisoformat(job["created_at"])
+        except (KeyError, ValueError):
+            return False
+        return (datetime.now(timezone.utc) - made).total_seconds() > self.DRAFT_KEPT_HOURS * 3600
 
     def start(self, job_id: str) -> dict:
         with self._lock:
@@ -321,9 +406,15 @@ class JobManager:
                 j = json.loads(f.read_text(encoding="utf-8"))
                 intake = json.loads((f.parent / "intake.json").read_text(encoding="utf-8"))
                 j["title"] = intake.get("title") or intake.get("accession_id") or j["id"]
-                out.append(j)
             except (OSError, ValueError):
                 continue
+            if self._stale(j):
+                try:
+                    self.discard(j["id"])
+                except (KeyError, JobError, OSError):
+                    pass
+                continue
+            out.append(j)
         return out
 
     def progress(self, job_id: str, tail: int = 40) -> dict:

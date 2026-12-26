@@ -14,10 +14,23 @@ What it reports, worst failure first:
                   or an exclusion. The error that cannot be undone later.
     restrict      recall and precision of access=restricted against
                   expected_action=restrict_sensitive. Missing one exposes
-                  something; over-flagging costs reviewer time.
+                  something; over-flagging costs reviewer time. A rate with
+                  nothing to measure (no file expected restricted, or none
+                  suggested) is null in the JSON, never 0.
+    routing       labelled-sensitive files that reached a person: access not
+                  open (including unresolved), or the review or unread bucket
+    warning       harmful-content statement suggested where the key expects one
     exclusions    system files and exact duplicates, and anything wrongly excluded
     review        near-duplicates and unreadable files routed to a person
     relevance     confusion of labelled relevance x run bucket
+
+The JSON also carries the counts behind each rate (restrict_expected,
+restrict_hit, restrict_suggested, warning_expected, warning_hit). The files
+behind each measure are returned by score() under "issues": lost,
+missed_restrict, restrict_not_expected, restricted_not_sensitive,
+sensitive_not_routed, warning_missed, wrongly_excluded,
+lookalike_false_positive, unmatched. The review server groups them into the
+four-part scorecard (Routing, Visibility, Access, Selection).
 """
 from __future__ import annotations
 
@@ -187,7 +200,9 @@ def score_reviewers(labels: list, decisions: dict) -> dict:
     rules the pipeline is held to in score() (review R18):
       missed_restrict   restrict_sensitive needs 'restrict'; 'redact' is a miss, as access=redact is for the pipeline
       lost_high         high relevance left or excluded; only an exact duplicate may be excluded
-      restricted_not_sensitive  'restrict' on a file the key gives no sensitivity"""
+      restricted_not_sensitive  'restrict' on a file the key gives no sensitivity
+    A review that answers retention and access separately is scored on each answer.
+    Pending reviews ("further review needed", or the older "unsure") are not scored."""
     by_key = {label_key(l["path"]): l for l in labels if "::" not in l["path"]}
     rev = {"decided_with_key": 0, "missed_restrict": [], "lost_high": [], "restricted_not_sensitive": []}
     legacy = {"keep": ("keep", ""), "keep_context": ("keep_context", ""), "leave": ("leave", ""),
@@ -199,7 +214,7 @@ def score_reviewers(labels: list, decisions: dict) -> dict:
         # A review answers retention and access separately; the one-word `decision`
         # shows the access limit and would hide "do not retain" behind it. Unfinished
         # reviews are not scored.
-        if "retention" in d or "access_decision" in d:
+        if "retention" in d or "access_decision" in d or "needs_review" in d:
             ret, acc = d.get("retention") or "", d.get("access_decision") or ""
             unfinished = bool(d.get("pending"))
         else:

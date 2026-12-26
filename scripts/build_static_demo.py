@@ -1,7 +1,10 @@
 """Build the static web demo (GitHub Pages) from finished pipeline runs.
 
     python scripts/build_static_demo.py --out site \
-        --run "synthetic-001=runs/app_local/acc001" --run "public-domain-004=runs/pd004_qwen4_full"
+        --run "synthetic-desktop-001=runs/demo/synthetic-desktop-001" \
+        --run "public-domain-images-004=runs/demo/public-domain-images-004"
+
+scripts/rebuild_demo_runs.sh makes the four published runs and then calls this.
 
 Each run is served once by the real review server in this process. Every API answer the app
 needs is saved as a file under site/static-api/, and the app is copied in with static-demo.js,
@@ -10,6 +13,27 @@ which answers the app's requests from those files. The result is plain files, wi
 Only runs over the repository's test collections are accepted: synthetic accessions and the
 public-domain image set under validation/synthetic-accessions/. The original files are copied
 into the site for preview, so nothing private may ever be built into it.
+
+The build stops rather than publish something wrong:
+  * each file list is read page by page until the distinct identifiers equal the total the
+    server reports;
+  * an original is copied only when the server says a preview is available, and the list and
+    the file detail must agree about it;
+  * bundle.zip holds only the listed members of the original run (triage.csv, ranked.csv,
+    folders.csv, pii_locations.csv, run.json, REPORT.md, semantic_layer.jsonl,
+    decisions_export.csv and redacted/), requested without a reviewer name and with machine
+    paths rewritten; job.json, intake.json, brief.json and decisions.jsonl are left out.
+    export.csv is not saved, because the page writes it from the reviewer's own saves;
+  * the build fails if any JSON file or text member holds an absolute path (POSIX, drive
+    letter, UNC or file://) that is not text of the test collection itself, a filled-in
+    reviewer field, or a member that is neither UTF-8 text nor a known image or PDF type;
+  * the site is built in a staging folder and moved into place only when every check has
+    passed, so a failed build leaves nothing behind.
+
+Each file in files.json also carries its answer-key entry where the run has one, so the page
+can score a visitor's own reviews as the server does.
+
+Check the result in a browser with scripts/check_static_demo.cjs.
 """
 from __future__ import annotations
 
@@ -70,6 +94,8 @@ def list_all(base: str, path: str) -> list[dict]:
             total = page["total"]
         elif page["total"] != total:
             raise SystemExit(f"{path}: total changed from {total} to {page['total']} while paging")
+        if not page["items"] and total == 0:
+            break                                   # a run with no files is not an error
         if not page["items"]:
             raise SystemExit(f"{path}: empty page at offset {off} of {total}")
         for it in page["items"]:
@@ -113,21 +139,42 @@ class Scrubber:
         try:
             return self.text(body.decode("utf-8")).encode("utf-8")
         except UnicodeDecodeError:
-            return body
+            # Not UTF-8: replace byte for byte (Latin-1 maps every byte to itself), so a
+            # path in such a member is still removed. verify() decides whether it may stay.
+            return self.text(body.decode("latin-1")).encode("latin-1", "replace")
 
     def leaks(self, body: bytes) -> list[str]:
+        """Known machine paths of this build, in text or in bytes (UTF-8 and UTF-16)."""
         try:
             t = body.decode("utf-8")
+            return [f for f in self.forbidden if f in t]
         except UnicodeDecodeError:
-            return []
-        return [f for f in self.forbidden if f in t]
+            return [f for f in self.forbidden
+                    if f.encode("utf-8") in body or f.encode("utf-16-le") in body]
+
+
+# What the public download may hold. Everything else a run folder has stays out: job.json and
+# intake.json carry the submitter's id, archivists' names and the source location, and
+# decisions.jsonl carries reviewers' work (security review 2026-12-26, finding 2).
+BUNDLE_MEMBERS = {"triage.csv", "ranked.csv", "folders.csv", "pii_locations.csv", "run.json", "REPORT.md",
+                  "semantic_layer.jsonl", "decisions_export.csv"}
+BUNDLE_DIRS = ("redacted/",)
+# Members that may be binary. Everything else must be UTF-8 text or the build stops.
+BINARY_EXT = {".jpg", ".jpeg", ".png", ".gif", ".tif", ".tiff", ".bmp", ".webp", ".pdf"}
+
+
+def bundle_member_allowed(name: str) -> bool:
+    return name in BUNDLE_MEMBERS or (name.startswith(BUNDLE_DIRS) and ".." not in name.split("/"))
 
 
 def clean_bundle(body: bytes, scrub: Scrubber, root_name: str) -> bytes:
-    """The run's download with no machine path in any text member (finding 02)."""
+    """The run's download: only the members the demo offers, with no machine path in any
+    of them (finding 02)."""
     out = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(body)) as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
         for info in zin.infolist():
+            if info.is_dir() or not bundle_member_allowed(info.filename):
+                continue
             data = scrub.data(zin.read(info.filename))
             if info.filename == "run.json":
                 meta = json.loads(data)
@@ -137,39 +184,165 @@ def clean_bundle(body: bytes, scrub: Scrubber, root_name: str) -> bytes:
     return out.getvalue()
 
 
-# Run-level files describe the run, not a collection's content, so any absolute path in
-# them is a machine path, whichever machine it came from (a reused-output note carried one).
-_RUN_LEVEL = {"run.json", "summary.json", "dashboard.json", "runs.json", "job.json", "REPORT.md"}
-_ABS_PATH = re.compile(r"(?<![\w.])(?:[A-Za-z]:\\\\?[\w.-]|/(?:home|tmp|Users|var|mnt|root|opt|srv)/[\w.-])")
+# An absolute location on some machine, whichever machine: a POSIX path of two or more
+# segments, a drive letter, a UNC share or a file:// URL. Relative paths inside a collection
+# ("Research/data/raw/x.csv") and web addresses ("https://...") are not matched.
+_ABS_PATH = re.compile(
+    r"""(?:^|(?<=[\s"'`=(\[{<>,;|]))/(?!/)[A-Za-z_.][\w.\-]*/[\w.\-]+[^\s"'<>|,;)\]]*   # /home/x/...
+      | (?<![A-Za-z0-9])[A-Za-z]:[\\/](?![\\/])[\w.\-$][^\s"'<>|,;)\]]*           # C:\x  C:/x
+      | (?<![\w\\])\\\\[\w.\-]+\\[\w.\-$]+[^\s"'<>|,;)\]]*                        # \\server\share
+      | file:/{1,3}[^\s"'<>|,;)\]]*                                               # file:///x
+    """, re.X)
+_OWN_URLS = ("/api/", "/static-api/")       # the app's own addresses
+# Keys whose value names a person using the system. Published JSON must not carry one.
+_ALIAS_KEYS = {"reviewer", "submitted_by", "created_by", "requested_by", "uploaded_by", "username", "netid"}
+_ALIAS_COLS = {"reviewer", "submitted_by"}
 
 
-def _abs_paths(name: str, body: bytes) -> list[str]:
-    if Path(name).name not in _RUN_LEVEL:
-        return []
+class Corpus:
+    """The test collections being published. A path-like string that stands word for word
+    in one of their files is the collection's own text (a config file that names
+    S:\\Collections, say), not a machine path, and may be shown."""
+
+    def __init__(self, roots: list[Path]):
+        self.roots, self._blobs, self._rels, self._seen = roots, None, None, {}
+
+    def has(self, token: str) -> bool:
+        if token not in self._seen:
+            if self._blobs is None:
+                files = [(r, f) for r in self.roots if r.is_dir() for f in sorted(r.rglob("*")) if f.is_file()]
+                self._blobs = [f.read_bytes().lower() for _, f in files]
+                self._rels = ["/" + f.relative_to(r).as_posix().lower() for r, f in files]
+            t = token.lower()
+            needles = [t.encode("utf-8"), t.encode("utf-16-le")]
+            # the tail of a file's own relative path ("New Folder /stuff/keep/x.csv") is a
+            # location inside the collection
+            self._seen[token] = (any(t.replace("\\", "/") in rel for rel in self._rels)
+                                 or any(n in b for b in self._blobs for n in needles))
+        return self._seen[token]
+
+
+def _strings(name: str, text: str):
+    """The text values of a member: JSON is parsed, so escapes do not hide or fake a path."""
+    def walk(o):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                yield str(k)
+                yield from walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                yield from walk(v)
+        elif isinstance(o, str):
+            yield o
+    low = name.lower()
     try:
-        t = body.decode("utf-8")
+        if low.endswith(".json"):
+            yield from walk(json.loads(text))
+            return
+        if low.endswith(".jsonl"):
+            docs = [json.loads(line) for line in text.splitlines() if line.strip()]
+            for d in docs:
+                yield from walk(d)
+            return
+    except json.JSONDecodeError:
+        pass
+    yield text
+
+
+def _aliases(name: str, text: str) -> list[str]:
+    found = []
+    low = name.lower()
+    if low.endswith((".json", ".jsonl")):
+        def walk(o):
+            if isinstance(o, dict):
+                for k, v in o.items():
+                    if k in _ALIAS_KEYS and isinstance(v, str) and v.strip():
+                        found.append(f"{k} is filled in")
+                    walk(v)
+            elif isinstance(o, list):
+                for v in o:
+                    walk(v)
+        try:
+            for doc in ([json.loads(text)] if low.endswith(".json") else
+                        [json.loads(line) for line in text.splitlines() if line.strip()]):
+                walk(doc)
+        except json.JSONDecodeError:
+            pass
+    elif low.endswith(".csv"):
+        import csv
+        rows = csv.DictReader(io.StringIO(text))
+        for col in _ALIAS_COLS & set(rows.fieldnames or []):
+            if any((r.get(col) or "").strip() for r in rows):
+                found.append(f"column {col} is filled in")
+                break
+    return sorted(set(found))
+
+
+def member_problems(name: str, body: bytes, scrub: Scrubber, corpus: Corpus | None = None, original: bool = False) -> list[str]:
+    """Why a file must not be published, or []. `original` marks a file of the test
+    collection copied as it is for preview: it is the collection, so only this build's own
+    paths are looked for in it."""
+    bad = list(scrub.leaks(body))
+    if original:
+        return bad
+    try:
+        text = body.decode("utf-8")
     except UnicodeDecodeError:
-        return []
-    return sorted({m.group(0) + "…" for m in _ABS_PATH.finditer(t)})
+        if Path(name).suffix.lower() in BINARY_EXT:
+            return bad
+        return bad + ["not UTF-8 text and not an allowed binary type, so it cannot be checked"]
+    for s in _strings(name, text):
+        for m in _ABS_PATH.finditer(s):
+            tok = m.group(0).rstrip(".:")
+            if tok.startswith(_OWN_URLS) or (corpus is not None and corpus.has(tok)):
+                continue
+            bad.append("absolute path " + (tok if len(tok) <= 60 else tok[:60] + "…"))
+    return sorted(set(bad + _aliases(name, text)))
 
 
-def verify(api: Path, scrub: Scrubber) -> None:
-    """Fail the build if a machine path reached the site."""
+def verify(api: Path, scrub: Scrubber, corpus: Corpus | None = None) -> None:
+    """Stop the build if anything under static-api could carry a machine path, a person's
+    account name or a file that cannot be checked. Every file is looked at; a kind of file
+    this function does not know stops the build."""
     bad = []
     for f in sorted(api.rglob("*")):
+        if not f.is_file():
+            continue
+        rel = f.relative_to(api).as_posix()
         if f.suffix == ".json":
-            body = f.read_bytes()
-            bad += [f"{f.relative_to(api)}: {x}" for x in scrub.leaks(body) + _abs_paths(f.name, body)]
+            bad += [f"{rel}: {x}" for x in member_problems(f.name, f.read_bytes(), scrub, corpus)]
         elif f.suffix == ".zip":
             with zipfile.ZipFile(f) as z:
                 for n in z.namelist():
-                    body = z.read(n)
-                    bad += [f"{f.relative_to(api)}!{n}: {x}" for x in scrub.leaks(body) + _abs_paths(n, body)]
+                    if not bundle_member_allowed(n):
+                        bad.append(f"{rel}!{n}: not a member the public download may hold")
+                        continue
+                    bad += [f"{rel}!{n}: {x}" for x in member_problems(n, z.read(n), scrub, corpus)]
+        elif f.name == "content":
+            bad += [f"{rel}: {x}" for x in member_problems(f.name, f.read_bytes(), scrub, corpus, original=True)]
+        elif f.name == "redacted":
+            bad += [f"{rel}: {x}" for x in member_problems("redacted.txt", f.read_bytes(), scrub, corpus)]
+        else:
+            bad.append(f"{rel}: a kind of file the leak check does not know")
     if bad:
-        raise SystemExit("machine paths left in the site:\n  " + "\n  ".join(bad[:20]))
+        raise SystemExit("not safe to publish:\n  " + "\n  ".join(bad[:30])
+                         + (f"\n  … and {len(bad) - 30} more" if len(bad) > 30 else ""))
 
 
-def private_fields(data: dict, issues: dict) -> dict[str, dict]:
+def key_entries(data: dict, name: str) -> dict[str, dict]:
+    """file path -> what the answer key says about it, for the files of this run. The page
+    scores a visitor's own saves against it exactly as eval_triage.score_reviewers does."""
+    key_file = review_server.key_for(data, name, review_server.LABELS)
+    if not key_file.exists():
+        return {}
+    labels = [json.loads(l) for l in open(key_file, encoding="utf-8") if l.strip()]
+    by_key = {review_server.eval_triage.label_key(l["path"]): l for l in labels if "::" not in l["path"]}
+    return {path: {"action": l["expected_action"], "relevance": l["relevance"],
+                   "sensitive": bool([x for x in (l.get("sensitivity") or []) if x and x != "none"])}
+            for path, l in by_key.items()}
+
+
+def private_fields(data: dict, issues: dict, key: dict | None = None) -> dict[str, dict]:
     """What static-demo.js needs to filter exactly as the server does, worked out with the
     server's own rules so a count and the list behind it cannot drift apart (finding 07)."""
     by_issue = {}
@@ -189,6 +362,8 @@ def private_fields(data: dict, issues: dict) -> dict[str, dict]:
             "_categories": list(r.get("categories") or []),
             "_issues": sorted(by_issue.get(r["file_uid"], [])),
         }
+        if key and r["path"] in key:
+            out[r["file_uid"]]["_label"] = key[r["path"]]
     return out
 
 
@@ -200,8 +375,23 @@ def build(runs: dict[str, Path], out: Path) -> None:
         check_run(src)
         root = Path(json.loads((src / "run.json").read_text(encoding="utf-8")).get("root") or "")
         roots[name] = (root if root.is_absolute() else REPO / root).resolve()
-    if out.exists():
-        shutil.rmtree(out)
+    # Built beside the destination and moved into place only after the leak check passes,
+    # so a build that fails leaves no site behind, not even the previous one.
+    final, out = out, out.parent / f".{out.name}.building"
+    for d in (final, out):
+        if d.exists():
+            shutil.rmtree(d)
+    try:
+        _build_into(runs, roots, out)
+    except BaseException:
+        shutil.rmtree(out, ignore_errors=True)
+        raise
+    out.rename(final)
+    print(f"static demo written to {final}")
+
+
+def _build_into(runs: dict[str, Path], roots: dict[str, Path], out: Path) -> None:
+    out.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(REPO / "web" / "app", out)
     html = (out / "index.html").read_text(encoding="utf-8")
     html = html.replace('<script src="app.js"></script>', '<script src="static-demo.js"></script>\n<script src="app.js"></script>')
@@ -213,7 +403,9 @@ def build(runs: dict[str, Path], out: Path) -> None:
         tmp_runs = Path(tmp) / "runs"
         for name, src in runs.items():
             shutil.copytree(src, tmp_runs / name, ignore=shutil.ignore_patterns("decisions.jsonl", "exports.jsonl"))
-        scrub = Scrubber(sorted(set(roots.values())), [Path(tmp).resolve(), Path(tmp), REPO] + [s.resolve() for s in runs.values()])
+        scrub = Scrubber(sorted(set(roots.values())),
+                         [Path(tmp).resolve(), Path(tmp), REPO, out] + [s.resolve() for s in runs.values()])
+        corpus = Corpus(sorted(set(roots.values())))
         cache = review_server.RunCache(tmp_runs)
         httpd = review_server.serve(tmp_runs, 0)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -249,7 +441,14 @@ def build(runs: dict[str, Path], out: Path) -> None:
                     raise SystemExit(f"/runs/{r}/bundle.zip: HTTP {code}")
                 (api / d / "bundle.zip").write_bytes(clean_bundle(body, scrub, roots[name].name))
                 items = list_all(base, f"/runs/{r}/files")
-                extra = private_fields(cache.get(name), json.loads(score)["issues"] if score else {})
+                data = cache.get(name)
+                extra = private_fields(data, json.loads(score)["issues"] if score else {},
+                                       key_entries(data, name) if score else None)
+                # Kept in the run's own order (triage.csv), which is what the server sorts
+                # and exports from: ties in a sorted list and the rows of the CSV then come
+                # out in the same order in the page as on the server.
+                place = {row["file_uid"]: n for n, row in enumerate(data["rows"])}
+                items.sort(key=lambda it: place[it["file_uid"]])
                 previews = 0
                 for it in items:
                     uid = it["file_uid"]
@@ -267,10 +466,9 @@ def build(runs: dict[str, Path], out: Path) -> None:
                              f"/runs/{r}/files/{quote(uid, safe='')}/redacted?level=reading_room", required=False)
                 (api / d / "files.json").write_text(json.dumps({"items": items}), encoding="utf-8")
                 print(f"  {name}: {len(items)} files, {previews} with a preview")
-            verify(api, scrub)
+            verify(api, scrub, corpus)
         finally:
             httpd.shutdown()
-    print(f"static demo written to {out}")
 
 
 def main() -> None:

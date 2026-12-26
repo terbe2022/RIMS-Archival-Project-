@@ -22,6 +22,13 @@ On the server, reach it from a laptop with `ssh -L 8911:127.0.0.1:8911 uiuc`.
 | `--allow-remote` | allow remote model profiles such as `lumen` in the model dropdown |
 | `--public-demo` | show only `demo: true` sources; the only mode allowed to listen on a non-loopback host |
 | `--host`, `--max-upload-mb` | bind address and per-intake upload cap |
+| `--allowed-host NAME` | another host name the server answers to, such as the name of the sign-in proxy in front of it (repeatable) |
+
+The server answers only requests addressed to `localhost`, `127.0.0.1`, `[::1]`, the `--host` it was given or a
+name passed with `--allowed-host`; anything else gets 403. With `--public-demo` that check applies only when
+`--allowed-host` is given. A request that changes anything (a saved review, an upload, a new run) is refused
+when its `Origin` is another site, and JSON endpoints require `Content-Type: application/json`. Behind a
+sign-in proxy, start the server with the proxy's public name as `--allowed-host`, or every request is refused.
 
 ## How it works
 
@@ -71,15 +78,20 @@ Rules that follow from the data agreements:
 
 | Version | Where | Data | What it can do |
 |---|---|---|---|
-| **Web demo** | GitHub Pages (`gh-pages` branch) | synthetic and public-domain test collections only | click through real finished runs: dashboard, file list, image previews, model descriptions, review, export. Nothing runs; decisions stay in the visitor's browser |
+| **Web demo** | GitHub Pages, served from `docs/workbench-demo/` on `main` | synthetic and public-domain test collections only | click through real finished runs: dashboard, file list, image previews, model descriptions, review, export. Nothing runs; decisions stay in the visitor's browser |
 | **Desktop app** | the person's own computer (`desktop/`) | any folder on that computer | everything: intake, run, review, export. Optional Lumen models with the person's own key |
 | **Server** | the L4 server, internal | connected sources in `config/sources.json` | everything, for the team; reach it with an SSH tunnel |
 
 ### Rebuild the web demo
 
 ```bash
-scripts/rebuild_demo_runs.sh        # the four test runs, then the site
+scripts/rebuild_demo_runs.sh <previous 004 semantic_layer.jsonl> [runs dir] [site dir] [python]
 ```
+
+The first argument is required: the `semantic_layer.jsonl` of the earlier 004 run, which holds the stored
+model answers. It is inside the published download,
+`docs/workbench-demo/static-api/runs/public-domain-images-004/bundle.zip`. The runs go to `runs/demo` and the
+site to `site` unless the second and third arguments say otherwise.
 
 The script re-runs the four test collections with `--received 2026-12-16` so file identifiers match the
 published demo, reuses the stored model answers for 004 (no model is called) and then runs
@@ -93,8 +105,21 @@ python scripts/build_static_demo.py --out site \
 
 The builder refuses any run whose files are not under `validation/synthetic-accessions/`, because the
 original files are copied into the site for preview. It pages through each file list until every file is
-accounted for, copies an original only when a preview is available, and fails if the bundle or any JSON
-holds a machine path. Publish `site/` as `docs/workbench-demo/`.
+accounted for and copies an original only when a preview is available. The published `bundle.zip` holds
+only a fixed list of run outputs; `job.json`, `intake.json`, `brief.json` and `decisions.jsonl` are left out.
+The build fails if any JSON or text member holds an absolute path, a filled-in reviewer field or a member of
+an unknown binary type, and a failed build leaves no site behind.
+
+Check the built site in a browser before publishing it (needs Node and Playwright with Chromium):
+
+```bash
+(cd site && python3 -m http.server 8941) &
+node scripts/check_static_demo.cjs http://127.0.0.1:8941/ [screenshot dir]
+```
+
+It repeats the steps of the 17 December 2026 demo review: chart links, the Export tab, save and revise,
+downloads, keyboard focus, previews, paging and the intake form. Then publish by replacing
+`docs/workbench-demo/` on `main` with the contents of `site/`; GitHub Pages serves that folder.
 
 In the web demo, reviews are kept in the browser. Export offers the reviewer's own CSV and JSON history,
 built in the browser; the prebuilt ZIP is the original run with no review decisions. See

@@ -4,7 +4,17 @@ triage.py — from the semantic layer and a brief to buckets a person can act on
 Two separate questions, answered separately and then combined:
 
     relevance   does this file matter for the brief?    high | mid | low
-    access      can it be opened as-is?                 open | warn | redact | restricted
+    access      can it be opened as-is?                 open | warn | redact | restricted | unresolved
+
+Relevance is recorded twice. `band` and `score` are the review order, which an
+access instruction in the brief can raise. `collecting_band` and
+`collecting_score` are what the keep and drop criteria alone say, and
+`raised_by_access` marks a file whose review order was raised that way.
+
+Access is `unresolved` when a model's sensitivity answer could not be applied
+(a label outside the list, an answer marked uncertain, or no answer) and plain
+code found nothing stricter. Such a file goes to `review` with the flags
+`access_unresolved` and `route_human`; see `model_answer` for the seven states.
 
 and one primary bucket per file:
 
@@ -16,7 +26,8 @@ and one primary bucket per file:
     keep_core           relevant on its own merits
     keep_context        kept because of what it belongs with (folder symmetry)
     review              the pipeline cannot decide: near-duplicate, weak
-                        sensitivity cue, borderline score, unreadable format
+                        sensitivity cue, borderline score, unreadable format,
+                        unresolved model answer about sensitivity
     unread              content not read yet (image, scan, audio) and nothing
                         else points either way: waits for vision/OCR/ASR, never
                         proposed as low value on absent evidence
@@ -84,7 +95,10 @@ MODEL_CATEGORIES = {"human_remains", "indigenous_cultural", "racialized_content"
 _PLACEHOLDER_WORDS = {"no", "not", "none", "n", "a", "na", "null", "unknown", "unavailable", "description",
                       "caption", "summary", "content", "details", "detail", "information", "provided",
                       "available", "given", "applicable", "possible", "is", "was", "the", "any",
-                      "by", "model", "unable", "to", "describe", "visible"}
+                      "by", "model", "unable", "to", "describe", "nothing", "cannot", "undefined", "tbd",
+                      "could", "be", "generated", "i", "this", "image", "for", "file"}
+_EMPTY_WORDS = {"no", "not", "none", "n", "na", "null", "unknown", "unavailable", "unable", "nothing",
+                "cannot", "undefined", "tbd"}
 
 
 def model_description(rec: dict) -> str:
@@ -94,7 +108,12 @@ def model_description(rec: dict) -> str:
     # Letters of any script count as words; a description with no words in the
     # placeholder list at all (another language, a bare year) is a description.
     words = re.findall(r"[^\W\d_]+", d.lower())
-    return "" if not d or (words and set(words) <= _PLACEHOLDER_WORDS) else d
+    # A placeholder says nothing is there ("No description provided", "Unable to describe").
+    # Short text made only of filler words but with no such word ("The model") is kept.
+    w = set(words)
+    if not re.search(r"\w", d):
+        return ""
+    return "" if w and w <= _PLACEHOLDER_WORDS and (w & _EMPTY_WORDS or len(w) == 1) else d
 
 
 def _model_read(rec: dict) -> bool:
@@ -114,9 +133,9 @@ def model_answer(rec: dict) -> dict:
         state     not_asked     no model saw this file
                   failed        the call failed or returned nothing usable
                   no_answer     a reply that left the sensitivity question unanswered
-                  none          the model explicitly reported no concern
+                  none          the model explicitly reported no concern, without doubt
                   recognised    a category on the list, stated without doubt
-                  uncertain     a category on the list, marked uncertain by the model
+                  uncertain     a category on the list, or "none", marked uncertain by the model
                   unrecognised  a category outside the list
         category  the model's own label, normalised, never rewritten
         reason    the model's own words for it, if it gave any
@@ -139,7 +158,8 @@ def model_answer(rec: dict) -> dict:
     if not cat:
         state = "no_answer"
     elif cat == "none":
-        state = "none"
+        # "None, but I am not sure" is not a report of no concern.
+        state = "uncertain" if out.get("uncertain") else "none"
     elif cat not in MODEL_CATEGORIES:
         state = "unrecognised"
     else:
@@ -325,9 +345,11 @@ def score(rows: list[dict], records: list[dict], brief: Brief, use_embeddings: b
             if sc > base["s02_score"]:
                 base.update({"s02_score": sc, "s02_band": band,
                              "s02_rationale": f"[coverage] matches the brief's keep criterion: \"{rc.text}\""})
-            elif sc > 0 and base.get("s02_raised_by_access") and "keep criterion" not in base["s02_rationale"]:
-                base["s02_rationale"] = re.sub(r"\. The access instruction, not a collecting criterion.*$", "",
-                                               base["s02_rationale"]) + \
+            elif base.get("s02_raised_by_access") and rc.text not in base["s02_rationale"]:
+                # Drop the sentences that said no collecting criterion matched: one does.
+                kept = [x for x in re.split(r"(?<=[.])\s+", base["s02_rationale"])
+                        if "no criterion" not in x.lower() and "not a collecting criterion" not in x.lower()]
+                base["s02_rationale"] = " ".join(kept).rstrip(". ") + \
                     f". It also matches the brief's keep criterion: \"{rc.text}\""
             base["s02_raised_by_access"] = base["s02_band"] != base.get("s02_collecting_band", base["s02_band"]) \
                 and bool(base.get("s02_raised_by_access"))
