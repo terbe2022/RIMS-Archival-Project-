@@ -104,3 +104,27 @@ legend{font-weight:700;padding:0 6px}
 .foot{border-top:1px solid var(--border);padding:12px 32px;font-size:12.5px;color:var(--sub)}
 .err{background:var(--red-bg);color:var(--red);padding:10px 14px;border-radius:4px;margin:10px 0}
 @media (max-width:900px){.grid2{grid-template-columns:1fr}.cards{grid-template-columns:repeat(2,1fr)}.row{grid-template-columns:1fr}main,.top,.tabs{padding-left:16px;padding-right:16px}}
+
+/* Small screens and keyboard: no sideways page scroll, charts stack under 600px, 24px tap targets, focused controls clear the panel footer. */
+main:focus{outline:none}
+#runsel{max-width:100%;min-width:0!important}
+.list .item{grid-template-columns:minmax(0,1fr) auto}
+.list .item .ti,.list .item .muted,.drawer .db,table.t td{overflow-wrap:anywhere}
+.drawer{scroll-padding:72px 0 96px}
+.opts label{min-height:24px}
+.btns>a:not(.btn),main>p>a{display:inline-block;padding:4px 0}
+a.bar{position:relative}
+a.bar::after{content:"";position:absolute;left:0;right:0;top:-6px;bottom:-6px}
+table.t a{display:inline-block;padding:4px 0}
+@media (max-width:600px){
+  .bars,.bars tbody{display:block}
+  .bars tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;padding:7px 0}
+  .bars td{padding:0}
+  .bars td.l,.bars td.n{width:auto}
+  .bars td:nth-child(2){grid-column:1/-1;grid-row:2}
+  .card:has(>table.t){overflow-x:auto}
+  .drawer .dh,.drawer .df{padding:8px 14px;gap:8px}
+  .drawer .dh>span:last-child{white-space:nowrap}
+  .drawer .df>.muted:first-child{display:none}
+  .drawer .db{padding:14px}
+}
