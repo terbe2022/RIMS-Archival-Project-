@@ -17,6 +17,13 @@ const cls = (s) => String(s ?? "").replace(/[^a-z0-9_-]/gi, "");   // class toke
 const tag = (t, c = "") => `<span class="tag ${cls(c)}">${esc(t)}</span>`;
 const fileUrl = (run, uid, rest = "") => `/api/runs/${encodeURIComponent(run)}/files/${encodeURIComponent(uid)}${rest}`;
 const IMG = ["jpg", "jpeg", "png", "gif", "webp", "bmp"];
+// Access as the screens word it. "unresolved" means the model's evidence could not be
+// applied by policy: it is a warning for a person, never the same as open.
+export const accessLabel = (a) => (a === "unresolved" ? "unresolved, a person must decide" : a);
+export const accessTag = (a) => tag("access: " + accessLabel(a), a === "unresolved" ? "warn" : "");
+// "unsure" asks for more review, so it is pending, not a finished decision.
+export const reviewLabel = (x) => !x.decision ? "" : (x.review === "pending" || x.pending || (x.review == null && x.pending == null && x.decision === "unsure"))
+  ? `pending (${x.decision})` : x.decision;
 
 export async function boot() {
   state.features = await api("/api/features");
@@ -36,11 +43,38 @@ export function panelsFor(ui) {
   return state.features.panels.filter((p) => p.on && p.ui.includes(ui));
 }
 
+// A review answers two questions. Entries saved by these screens carry one word
+// (decision); entries saved by the main app carry retention and access separately.
+// Either way both answers are shown, so "keep + restrict" never reads as just "restrict".
+const LEGACY = { keep: ["keep", ""], keep_context: ["keep_context", ""], leave: ["leave", ""], exclude: ["exclude", ""],
+  restrict: ["", "restrict"], warn: ["", "warn"], redact: ["", "redact"], unsure: ["", ""] };
+export function reviewParts(x) {
+  if (!x || (!x.decision && x.retention == null && x.access_decision == null)) return null;
+  const split = x.retention != null || x.access_decision != null;
+  const [ret, acc] = split ? [x.retention || "", x.access_decision || ""] : (LEGACY[x.decision] || ["", ""]);
+  const needs = x.needs_review === true || (!split && x.decision === "unsure");
+  // The server counts a one-word "restrict"/"warn"/"redact" from these screens as finished.
+  return { ret, acc, needs, finished: x.review === "decided" || x.pending === false };
+}
+export function reviewHtml(x) {
+  const p = reviewParts(x);
+  if (!p) return "";
+  const word = (v) => esc(String(v).replace(/_/g, " "));
+  const part = (label, v) => `<span class="rv"><span class="muted">${label}:</span> ${v ? word(v) : '<span class="muted">not answered</span>'}</span>`;
+  const state = p.needs ? tag("pending: further review needed", "warn")
+    : (!p.ret || !p.acc) ? tag(p.finished ? "one question not answered" : "pending", "warn") : "";
+  return `<span class="review" data-testid="review-state">${part("retention", p.ret)} ${part("access", p.acc)} ${state}</span>`;
+}
+
 // ------------------------------------------------------------------ panels --
 export const PANELS = {
   preview(f, run) {
     const t = f.triage, ext = (f.semantic?.extension || "").toLowerCase();
     const src = esc(fileUrl(run, t.file_uid, "/content"));
+    // Older servers send no preview field; then the format list below decides as before.
+    if (f.preview && !f.preview.available)
+      return `<p class="muted" data-testid="preview-none">${esc(f.preview.reason || "No preview for this file.")} Extracted text:</p>
+            <pre>${esc((f.semantic?.summary || "").slice(0, 1500))}</pre>`;
     if (IMG.includes(ext)) return `<img class="preview" data-testid="preview-image" src="${src}" alt="">`;
     if (ext === "pdf") return `<iframe class="preview" data-testid="preview-pdf" src="${src}" sandbox></iframe>`;
     if (["txt", "md", "csv", "tsv", "json", "eml", "log", "xml"].includes(ext))
@@ -50,7 +84,9 @@ export const PANELS = {
   },
   pipeline_call(f) {
     const t = f.triage;
-    return `<div data-testid="pipeline-call">${tag(t.bucket, "b-" + t.bucket)} ${tag("access: " + t.access)} ${tag("relevance: " + t.band)} ${tag("score " + Number(t.score).toFixed(2))}
+    const raised = t.raised_by_access === true || String(t.raised_by_access).toLowerCase() === "true";
+    return `<div data-testid="pipeline-call">${tag(t.bucket, "b-" + t.bucket)} ${accessTag(t.access)} ${tag("relevance: " + (t.collecting_band || t.band))} ${tag("score " + Number(t.score).toFixed(2))}
+      ${raised ? tag("review order raised by an access instruction", "warn") : ""}
       ${(t.flags || []).map((x) => tag(x)).join("")}<p>${esc(t.why)}</p></div>`;
   },
   description(f) {
@@ -62,16 +98,22 @@ export const PANELS = {
   },
   sensitivity(f) {
     const cues = f.semantic?.sensitivity || [];
-    if (!cues.length) return `<p class="muted" data-testid="sensitivity-none">No sensitivity cues.</p>`;
-    return `<table data-testid="sensitivity">${cues.map((c) => `<tr><td>${tag(c.category)}</td><td>${esc(c.strength)}</td>
+    const a = f.model_answer || {};
+    const open = f.triage.access === "unresolved" || (f.triage.flags || []).includes("access_unresolved");
+    const unresolved = open ? `<p class="status warn" data-testid="sensitivity-unresolved">Unresolved model evidence: access review required.
+      ${a.category ? `The model reported “${esc(a.category)}”${a.reason ? `: ${esc(a.reason)}` : ""}.` : "The model left the sensitivity question unanswered."}</p>` : "";
+    if (!cues.length) return unresolved || `<p class="muted" data-testid="sensitivity-none">No sensitivity cues.</p>`;
+    return unresolved + `<table data-testid="sensitivity">${cues.map((c) => `<tr><td>${tag(c.category)}</td><td>${esc(c.strength)}</td>
       <td>${esc((c.cues || []).join(", "))}</td><td class="muted">${esc(c.evidence)}</td></tr>`).join("")}</table>`;
   },
   model_output(f) {
     const m = f.semantic?.model;
     if (!m || !m.output) return `<p class="muted" data-testid="model-none">No model has described this file.</p>`;
     const o = m.output;
+    // model_description is "" when the model returned only a placeholder.
+    const desc = "model_description" in f ? (f.model_description || "The model gave no usable description.") : o.description;
     return `<div data-testid="model-output"><b>${esc(o.title)}</b> ${tag(m.telemetry?.model || "model")}
-      <p>${esc(o.description)}</p>${o.sensitive_category && o.sensitive_category !== "none" ? tag("model says: " + o.sensitive_category, "b-restricted") : ""}
+      <p>${esc(desc)}</p>${o.sensitive_category && o.sensitive_category !== "none" ? tag("model says: " + o.sensitive_category, "b-restricted") : ""}
       <p class="muted">${esc(o.sensitive_rationale || "")} ${o.uncertain ? "· model unsure" : ""}</p></div>`;
   },
   pii(f, run) {
@@ -89,11 +131,19 @@ export const PANELS = {
   },
   facts(f) {
     const s = f.semantic || {};
-    return `<pre data-testid="facts">${esc(JSON.stringify({ format: s.format, handler: s.handler, size_bytes: s.size_bytes, dates_found: s.dates_found, ...s.facts }, null, 1))}</pre>`;
+    // Facts that were not found are left out instead of printed as null.
+    const all = { format: s.format, handler: s.handler, size_bytes: s.size_bytes, dates_found: s.dates_found, ...s.facts };
+    const known = Object.fromEntries(Object.entries(all).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length)));
+    return `<pre data-testid="facts">${esc(JSON.stringify(known, null, 1))}</pre>`;
   },
   history(f) {
     if (!f.history?.length) return `<p class="muted" data-testid="history-none">No decisions yet.</p>`;
-    return `<table data-testid="history">${f.history.map((h) => `<tr><td>${esc(h.at)}</td><td>${esc(h.reviewer)}</td><td>${tag(h.decision)}</td><td>${esc(h.relevance)}</td><td>${esc((h.sensitivity || []).join(", "))}</td><td>${esc(h.note)}</td></tr>`).join("")}</table>`;
+    const word = (v) => (v ? esc(String(v).replace(/_/g, " ")) : '<span class="muted">not answered</span>');
+    return `<table data-testid="history"><thead><tr><th>saved</th><th>reviewer</th><th>retention</th><th>access</th><th>state</th><th>relevance</th><th>sensitivity</th><th>note</th></tr></thead><tbody>${f.history.map((h) => {
+      const p = reviewParts(h) || { ret: "", acc: "", needs: false };
+      const st = p.needs ? tag("pending: further review needed", "warn") : (!p.ret || !p.acc) ? tag(p.finished ? "one question not answered" : "pending", "warn") : "finished";
+      return `<tr><td>${esc(h.at)}</td><td>${esc(h.reviewer)}</td><td>${word(p.ret)}</td><td>${word(p.acc)}</td><td>${st}</td><td>${esc(h.relevance)}</td><td>${esc((h.sensitivity || []).join(", "))}</td><td>${esc(h.note)}</td></tr>`;
+    }).join("")}</tbody></table>`;
   },
   label_fields(f) {
     const last = f.history?.[f.history.length - 1] || {};
@@ -146,7 +196,9 @@ export async function renderDetail(el, run, uid, ui) {
 
 function decisionBar(f) {
   const keys = Object.fromEntries(Object.entries(state.features.shortcuts).map(([k, v]) => [v, k]));
-  return `<section class="panel" data-testid="decision-bar"><h3>Decision</h3><div class="decide">${state.features.decisions.map((d) =>
+  const last = f.history?.[f.history.length - 1];
+  const now = last ? `<p data-testid="current-review">Current review: ${reviewHtml(last)}</p>` : `<p class="muted" data-testid="current-review">Not reviewed yet.</p>`;
+  return `<section class="panel" data-testid="decision-bar"><h3>Decision</h3>${now}<div class="decide">${state.features.decisions.map((d) =>
     `<button data-testid="decide-${esc(d)}" data-decision="${esc(d)}">${keys[d] ? `<u>${esc(keys[d])}</u> ` : ""}${esc(d.replace("_", " "))}</button>`).join("")}</div>
     <input data-testid="decision-note" placeholder="note (optional)" style="width:100%">
     <div class="status" data-testid="decision-status"></div></section>`;
@@ -163,7 +215,8 @@ export async function submitDecision(el, run, uid, decision, ui) {
   const status = el.querySelector("[data-testid=decision-status]");
   try {
     const saved = await api(`/api/runs/${encodeURIComponent(run)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    status.textContent = `saved: ${saved.decision}${saved.agrees_with_pipeline ? " (agrees with pipeline)" : " (differs from pipeline)"}`;
+    status.innerHTML = `saved: ${reviewHtml(saved)} ` + (saved.pending ? "(not counted as decided)"
+      : saved.agrees_with_pipeline ? "(agrees with pipeline)" : "(differs from pipeline)");
     status.className = "status";
     return saved;
   } catch (e) {

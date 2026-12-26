@@ -39,6 +39,7 @@ SCORER_VERSION = "relevance-0.1.1"
 _MATCH_CAP = 6      # distinctive terms above which a match is already convincing
 BAND_HIGH = 0.55
 BAND_MID = 0.30
+_BAND_WORD = {"high": "High", "mid": "Moderate", "low": "Low"}
 
 _STOP = set("""a an the and or but if then than that this these those of in on at to for from by
 with without into over under is are was were be been being it its as such not no nor any all
@@ -227,6 +228,16 @@ def score_row(row: dict, profile: Profile) -> dict:
     # Exclude pulls the score down but cannot zero it, because the form's
     # exclude clauses are appraisal guidance and not a disposal instruction.
     score = min(1.0, max(0.0, retain_s + 0.25 * topical - 0.5 * exclude_s))
+    # Collecting value is what the retain/exclude criteria alone say. It is kept
+    # apart from the review ranking below, which an access instruction can raise:
+    # on the image test set every "Moderate" file had been raised by an access
+    # instruction and none matched a collecting criterion, yet the screen called
+    # both "relevance" (demo review 2026-12-17, finding 08).
+    collecting = score
+    collecting_band = "high" if collecting >= BAND_HIGH else "mid" if collecting >= BAND_MID else "low"
+    if exclude_s > retain_s:
+        collecting_band = "low"
+    raised = sens_s > BAND_MID and sens_s > score
     if sens_s > BAND_MID:
         score = max(score, sens_s)      # sensitive material surfaces sooner
 
@@ -237,6 +248,7 @@ def score_row(row: dict, profile: Profile) -> dict:
     # distrust both.
     if exclude_s > retain_s and sens_s <= BAND_MID:
         band = "low"
+    raised = raised or (sens_s > BAND_MID and band != collecting_band)
 
     if retain_c and retain_s >= max(exclude_s, BAND_MID * 0.6):
         # Did this match on the file itself, or only on where it sits?
@@ -257,11 +269,17 @@ def score_row(row: dict, profile: Profile) -> dict:
         why = "no criterion in the form matched; ranked on topical fit alone"
     if sens_c and sens_s > BAND_MID:
         why += f" — and the access instruction: \"{sens_c.text}\""
+        if raised:
+            why += (f". The access instruction, not a collecting criterion, raised its place in the "
+                    f"review order; collecting value on its own is {_BAND_WORD[collecting_band]}")
 
     return {
         "s02_file_score": round(score, 4),
         "s02_score": round(score, 4),
         "s02_band": band,
+        "s02_collecting_score": round(collecting, 4),
+        "s02_collecting_band": collecting_band,
+        "s02_raised_by_access": bool(raised),
         "s02_rationale": f"[{profile.method}] {why}",
         "retained_by_association": proximity or None,
         "_topical": round(topical, 4),

@@ -2,7 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><title>Triage workbench</title>
 <link rel="stylesheet" href="app.css">
 <style>
-  .cols { display: grid; grid-template-columns: 260px 1fr 520px; height: calc(100vh - 50px); }
+  .cols { display: grid; grid-template-columns: 260px minmax(0, 1fr) minmax(360px, 520px); height: calc(100vh - 50px); }
+  /* The list keeps every column on screen: the path wraps, the review column has room for two answers. */
+  [data-testid=file-list] { table-layout: fixed; }
+  [data-testid=file-list] th:nth-child(1) { width: auto; } [data-testid=file-list] th:nth-child(2) { width: 118px; }
+  [data-testid=file-list] th:nth-child(3) { width: 110px; } [data-testid=file-list] th:nth-child(4) { width: 50px; }
+  [data-testid=file-list] th:nth-child(5) { width: 170px; }
+  [data-testid=file-list] td { overflow-wrap: anywhere; }
+  [data-testid=file-list] .review .rv { display: block; white-space: normal; }
   .cols > div { overflow: auto; padding: 6px 10px; border-right: 1px solid #ddd; }
   .fold { padding: 2px 0; cursor: pointer; } .fold.sel { font-weight: bold; }
 </style></head>
@@ -12,9 +19,9 @@
   <h1>Triage workbench</h1>
   <select data-testid="run-select"></select>
   <select data-testid="filter-bucket"><option value="">all buckets</option></select>
-  <select data-testid="filter-access"><option value="">any access</option><option>restricted</option><option>warn</option><option>redact</option><option>open</option></select>
-  <select data-testid="filter-flag"><option value="">any flag</option><option>needs_vision</option><option>contains_pii</option><option>form_with_pii</option><option>near_duplicate</option><option>route_human</option><option>expand_container</option></select>
-  <select data-testid="filter-decided"><option value="">decided or not</option><option value="no">undecided</option><option value="yes">decided</option></select>
+  <select data-testid="filter-access"><option value="">any access</option><option>restricted</option><option>warn</option><option>redact</option><option value="unresolved">unresolved (a person must decide)</option><option>open</option></select>
+  <select data-testid="filter-flag"><option value="">any flag</option><option>needs_vision</option><option>contains_pii</option><option>form_with_pii</option><option>near_duplicate</option><option>route_human</option><option>expand_container</option><option>access_unresolved</option><option>model_category_unrecognised</option><option>model_read_low_match</option><option>needs_ocr</option><option>needs_expand</option><option>empty_file</option></select>
+  <select data-testid="filter-decided"><option value="">decided or not</option><option value="no">undecided</option><option value="pending">review pending</option><option value="yes">decided</option></select>
   <input data-testid="filter-q" placeholder="search path, title, summary" size="24">
   <input data-testid="reviewer" placeholder="your name" size="10">
   <span data-testid="summary" class="muted"></span>
@@ -22,12 +29,12 @@
 </header>
 <div class="cols">
   <div data-testid="folders"></div>
-  <div><table data-testid="file-list"><thead><tr><th>file</th><th>bucket</th><th>access</th><th>score</th><th>decided</th></tr></thead><tbody></tbody></table>
+  <div><table data-testid="file-list"><thead><tr><th>file</th><th>bucket</th><th>access</th><th>score</th><th>review</th></tr></thead><tbody></tbody></table>
        <p data-testid="list-count" class="muted"></p><button data-testid="list-more" hidden>show more</button></div>
   <div data-testid="detail"><p class="muted">Pick a file.</p></div>
 </div>
 <script type="module">
-import { state, api, esc, boot, renderDetail, wireDecisions } from "./app.js";
+import { state, api, esc, boot, renderDetail, wireDecisions, accessLabel, reviewHtml } from "./app.js";
 const BUCKETS = ["restricted","keep_with_warning","redact_then_release","keep_core","keep_context","review","unread","low_value","exclude_duplicate","exclude_system"];
 const $ = (t) => document.querySelector(`[data-testid=${t}]`);
 let folder = "", selected = null;
@@ -46,27 +53,52 @@ async function loadRun() {
     }).join("");
   }
   loadList();
+  loadFlags();
+}
+// The flag filter offers the flags this run actually has, so a new flag is never missing.
+const BASE_FLAGS = [...$("filter-flag").options].map((o) => o.value).filter(Boolean);
+let flagSeq = 0;
+async function loadFlags() {
+  const seq = ++flagSeq, run = state.run, seen = new Map();
+  try {
+    for (let off = 0; ; ) {
+      const page = await api(`/api/runs/${encodeURIComponent(run)}/files?limit=2000&offset=${off}`);
+      for (const x of page.items) for (const f of x.flags || []) seen.set(f, (seen.get(f) || 0) + 1);
+      off += page.items.length;
+      if (!page.items.length || off >= page.total) break;
+    }
+  } catch (_) { return; }                                   // keep the fixed list
+  if (seq !== flagSeq) return;
+  const sel = $("filter-flag"), keep = sel.value;
+  const names = [...new Set([...seen.keys(), ...(keep ? [keep] : [])])].sort();
+  sel.innerHTML = `<option value="">any flag</option>` + names.map((f) => `<option value="${esc(f)}">${esc(f)}${seen.has(f) ? ` (${seen.get(f)})` : ""}</option>`).join("");
+  sel.value = keep;
 }
 async function refreshSummary() {
   const s = await api(`/api/runs/${encodeURIComponent(state.run)}/summary`);
-  $("summary").textContent = `${s.files} files · ${s.decided} decided` + (s.agreement != null ? ` · ${Math.round(s.agreement * 100)}% agree with pipeline` : "");
+  $("summary").textContent = `${s.files} files · ${s.decided} decided` + (s.pending ? ` · ${s.pending} pending` : "") + (s.agreement != null ? ` · ${Math.round(s.agreement * 100)}% agree with pipeline` : "");
 }
-let shown = 0;
+let shown = 0, listSeq = 0;
 const cls = (s) => String(s ?? "").replace(/[^a-z0-9_-]/gi, "");
 // Rows come back a page at a time; "show more" appends the next page (review R15).
+// Only the latest request may draw: a slower, older answer is dropped, and the count
+// line is written from the same answer as the rows.
 async function loadList(more = false) {
-  if (!more) shown = 0;
-  const qs = new URLSearchParams({ limit: state.features.workbench.page_size, offset: shown });
+  const seq = ++listSeq, offset = more ? shown : 0;
+  const qs = new URLSearchParams({ limit: state.features.workbench.page_size, offset });
   for (const [k, t] of [["bucket", "filter-bucket"], ["access", "filter-access"], ["flag", "filter-flag"], ["decided", "filter-decided"], ["q", "filter-q"]])
     if ($(t).value) qs.set(k, $(t).value);
   if (folder) qs.set("folder", folder);
-  const r = await api(`/api/runs/${encodeURIComponent(state.run)}/files?${qs}`);
+  let r;
+  try { r = await api(`/api/runs/${encodeURIComponent(state.run)}/files?${qs}`); }
+  catch (e) { if (seq === listSeq) $("list-count").textContent = `Could not load the list: ${e.message}`; return; }
+  if (seq !== listSeq) return;
   const html = r.items.map((x) => `<tr data-uid="${esc(x.file_uid)}" class="${x.file_uid === selected ? "sel" : ""}" data-testid="row-${esc(x.file_uid)}">
     <td>${esc(x.path)}<div class="muted">${esc(x.title || "")}</div></td><td><span class="tag b-${cls(x.bucket)}">${esc(x.bucket)}</span></td>
-    <td>${esc(x.access)}</td><td>${esc((+x.score).toFixed(2))}</td><td>${esc(x.decision || "")}</td></tr>`).join("");
+    <td>${x.access === "unresolved" ? `<span class="tag warn">${esc(accessLabel(x.access))}</span>` : esc(x.access)}</td><td>${esc((+x.score).toFixed(2))}</td><td>${reviewHtml(x)}</td></tr>`).join("");
   const body = $("file-list").querySelector("tbody");
   if (more) body.insertAdjacentHTML("beforeend", html); else body.innerHTML = html;
-  shown += r.items.length;
+  shown = offset + r.items.length;
   $("list-count").textContent = `${shown} of ${r.total} shown`;
   $("list-more").hidden = shown >= r.total;
 }
@@ -76,7 +108,11 @@ async function showScore() {
   let m;
   try { m = await api(`/api/runs/${encodeURIComponent(state.run)}/score`); }
   catch (e) { el.innerHTML = `<p class="muted" data-testid="score-none">No answer key for this run.</p>`; return; }
-  const pctv = (v) => (v == null ? "n/a" : typeof v === "number" ? Math.round(v * 100) + "%" : v);
+  // A rate with nothing to measure (no file the key expects restricted) is not 0%.
+  const pctv = (v) => (v == null || v === "n/a" ? "Not applicable" : typeof v === "number" ? Math.round(v * 100) + "%" : v);
+  const shown_ = (v) => (v == null || v === "n/a" ? "Not applicable" : v);
+  const groups = (m.groups || []).map((g) => `<h3>${esc(g.title)} <span class="muted">${esc(g.question || "")}</span></h3><table data-testid="score-group">` +
+    g.rows.map((r) => `<tr><th>${esc(r.label)}</th><td>${esc(shown_(r.value))}</td></tr>`).join("") + "</table>").join("");
   const rows = [["files scored", m.scored], ["high relevance lost", m.lost_high_relevance], ["restrict recall", pctv(m.restrict_recall)],
     ["restrict precision", pctv(m.restrict_precision)], ["warning recall", pctv(m.warning_recall)], ["sensitive flagged for a person", m.sensitive_flagged_for_a_person],
     ["near-duplicate recall", m.near_duplicate_recall], ["duplicate recall", m.duplicate_recall], ["system-file recall", m.system_recall],
@@ -84,7 +120,7 @@ async function showScore() {
   const list = (title, items, id) => `<h3>${title} (${items.length})</h3>` + (items.length ? `<ul data-testid="${id}">` +
     items.map((i) => `<li><a href="#" data-jump="${esc(i.file_uid || "")}">${esc(i.path)}</a> <span class="muted">${esc(i.detail)}</span></li>`).join("") + "</ul>" : "");
   const r = m.reviewers;
-  el.innerHTML = `<h2>Pipeline vs answer key</h2><table data-testid="score-table">${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}</table>` +
+  el.innerHTML = `<h2>Pipeline vs answer key</h2><table data-testid="score-table">${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(shown_(v))}</td></tr>`).join("")}</table>` + groups +
     list("Lost: high relevance not kept", m.issues.lost, "issues-lost") + list("Missed restrict", m.issues.missed_restrict, "issues-missed") +
     list("Restricted, key says not sensitive", m.issues.restricted_not_sensitive, "issues-over") + list("Wrongly excluded", m.issues.wrongly_excluded, "issues-excl") +
     `<h2>Reviewers vs answer key</h2><p class="muted">${r.decided_with_key} decided files have a key entry.</p>` +
@@ -108,7 +144,7 @@ $("detail").addEventListener("click", (e) => { const a = e.target.closest("[data
 $("file-list").onclick = (e) => { const tr = e.target.closest("tr[data-uid]"); if (tr) select(tr.dataset.uid); };
 wireDecisions($("detail"), () => ({ ui: "workbench" }), async (saved) => {
   const cell = document.querySelector(`tr[data-uid="${CSS.escape(saved.file_uid)}"] td:last-child`);
-  if (cell) cell.textContent = saved.decision;
+  if (cell) cell.innerHTML = reviewHtml(saved);
   await refreshSummary();
   const next = document.querySelector(`tr[data-uid="${CSS.escape(saved.file_uid)}"]`)?.nextElementSibling;
   if (next) select(next.dataset.uid);

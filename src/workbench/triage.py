@@ -4,7 +4,17 @@ triage.py — from the semantic layer and a brief to buckets a person can act on
 Two separate questions, answered separately and then combined:
 
     relevance   does this file matter for the brief?    high | mid | low
-    access      can it be opened as-is?                 open | warn | redact | restricted
+    access      can it be opened as-is?                 open | warn | redact | restricted | unresolved
+
+Relevance is recorded twice. `band` and `score` are the review order, which an
+access instruction in the brief can raise. `collecting_band` and
+`collecting_score` are what the keep and drop criteria alone say, and
+`raised_by_access` marks a file whose review order was raised that way.
+
+Access is `unresolved` when a model's sensitivity answer could not be applied
+(a label outside the list, an answer marked uncertain, or no answer) and plain
+code found nothing stricter. Such a file goes to `review` with the flags
+`access_unresolved` and `route_human`; see `model_answer` for the seven states.
 
 and one primary bucket per file:
 
@@ -16,7 +26,8 @@ and one primary bucket per file:
     keep_core           relevant on its own merits
     keep_context        kept because of what it belongs with (folder symmetry)
     review              the pipeline cannot decide: near-duplicate, weak
-                        sensitivity cue, borderline score, unreadable format
+                        sensitivity cue, borderline score, unreadable format,
+                        unresolved model answer about sensitivity
     unread              content not read yet (image, scan, audio) and nothing
                         else points either way: waits for vision/OCR/ASR, never
                         proposed as low value on absent evidence
@@ -78,20 +89,92 @@ MODEL_CATEGORIES = {"human_remains", "indigenous_cultural", "racialized_content"
 
 
 
+# What a model writes when it has nothing to say. Stored as a description this
+# counted as evidence that the file had been read: three images on the image
+# test set were "described" by this sentence alone (demo review 2026-12-17, 09).
+_PLACEHOLDER_WORDS = {"no", "not", "none", "n", "a", "na", "null", "unknown", "unavailable", "description",
+                      "caption", "summary", "content", "details", "detail", "information", "provided",
+                      "available", "given", "applicable", "possible", "is", "was", "the", "any",
+                      "by", "model", "unable", "to", "describe", "nothing", "cannot", "undefined", "tbd",
+                      "could", "be", "generated", "i", "this", "image", "for", "file"}
+_EMPTY_WORDS = {"no", "not", "none", "n", "na", "null", "unknown", "unavailable", "unable", "nothing",
+                "cannot", "undefined", "tbd"}
+
+
+def model_description(rec: dict) -> str:
+    """The model's description, or "" when it is missing or only a placeholder."""
+    out = (rec.get("model") or {}).get("output") or {}
+    d = str(out.get("description") or "").strip()
+    # Letters of any script count as words; a description with no words in the
+    # placeholder list at all (another language, a bare year) is a description.
+    words = re.findall(r"[^\W\d_]+", d.lower())
+    # A placeholder says nothing is there ("No description provided", "Unable to describe").
+    # Short text made only of filler words but with no such word ("The model") is kept.
+    w = set(words)
+    if not re.search(r"\w", d):
+        return ""
+    return "" if w and w <= _PLACEHOLDER_WORDS and (w & _EMPTY_WORDS or len(w) == 1) else d
+
+
 def _model_read(rec: dict) -> bool:
     """True if a model returned a usable description of this file."""
     m = rec.get("model") or {}
-    out = m.get("output") or {}
-    return bool(out.get("description")) and not (m.get("telemetry") or {}).get("error")
+    return bool(model_description(rec)) and not (m.get("telemetry") or {}).get("error")
 
 
 def model_category(model: dict) -> str:
-    return re.sub(r"[\s-]+", "_", str(model.get("sensitive_category") or "").strip().lower())
+    # "None." and "none" are the same answer; punctuation around a label is not part of it.
+    return re.sub(r"[\s-]+", "_", str(model.get("sensitive_category") or "").strip().lower()).strip("_.,;:!?\"'()[]")
+
+
+def model_answer(rec: dict) -> dict:
+    """What the model said about sensitivity, kept apart from what the policy can do with it.
+
+        state     not_asked     no model saw this file
+                  failed        the call failed or returned nothing usable
+                  no_answer     a reply that left the sensitivity question unanswered
+                  none          the model explicitly reported no concern, without doubt
+                  recognised    a category on the list, stated without doubt
+                  uncertain     a category on the list, or "none", marked uncertain by the model
+                  unrecognised  a category outside the list
+        category  the model's own label, normalised, never rewritten
+        reason    the model's own words for it, if it gave any
+
+    Only `recognised` can change access by policy. `uncertain`, `unrecognised` and
+    `no_answer` are unresolved: the file must not read as "no concern" and a person
+    settles access (demo review 2026-12-17, finding 06). `none` is the only state that
+    means none; a few spellings of it ("none identified") are read as the same answer.
+    """
+    m = rec.get("model") or {}
+    if not m:
+        return {"state": "not_asked", "category": "", "reason": ""}
+    out = m.get("output") or {}
+    if (m.get("telemetry") or {}).get("error") or not out:
+        return {"state": "failed", "category": "", "reason": ""}
+    cat = model_category(out)
+    reason = str(out.get("sensitive_rationale") or out.get("sensitive_reason") or "").strip()
+    if cat in _NONE_SPELLINGS:
+        cat = "none"
+    if not cat:
+        state = "no_answer"
+    elif cat == "none":
+        # "None, but I am not sure" is not a report of no concern.
+        state = "uncertain" if out.get("uncertain") else "none"
+    elif cat not in MODEL_CATEGORIES:
+        state = "unrecognised"
+    else:
+        state = "uncertain" if out.get("uncertain") else "recognised"
+    return {"state": state, "category": cat, "reason": reason}
+
+
+UNRESOLVED = ("uncertain", "unrecognised", "no_answer")
+_NONE_SPELLINGS = {"none_identified", "none_detected", "none_found", "no_concern", "no_concerns",
+                   "not_sensitive", "not_applicable", "n/a", "na", "no"}
 
 
 def access_for(rec: dict, policy: dict) -> tuple[str, list[str]]:
     """Most restrictive policy among strong sensitivity cues and PII types."""
-    rank = {"open": 0, "redact": 1, "warn": 2, "restrict": 3}
+    rank = {"open": 0, "unresolved": 0, "redact": 1, "warn": 2, "restrict": 3}
     level, why = "open", []
     for s in rec["sensitivity"]:
         if s["strength"] != "strong":
@@ -108,13 +191,23 @@ def access_for(rec: dict, policy: dict) -> tuple[str, list[str]]:
     if rec["pii"].get("form_with_pii") and rank[level] < 3:
         level = "restrict"
         why.append("form containing personal identifiers → restrict")
-    model = (rec.get("model") or {}).get("output") or {}
-    mcat = model_category(model)
-    if mcat and mcat != "none" and mcat in MODEL_CATEGORIES and not model.get("uncertain"):
+    ans = model_answer(rec)
+    mcat = ans["category"]
+    if ans["state"] == "recognised":
         act = policy.get(mcat, "restrict")
         if rank.get(act, 3) > rank[level]:
             level = act
         why.append(f"model: {mcat} → {act}")
+    elif ans["state"] in UNRESOLVED:
+        # Not a decision the policy can apply, and not "no concern" either. The
+        # file keeps any stricter level found above; otherwise access is left
+        # unresolved for a person instead of reading as open.
+        note = {"uncertain": f"{mcat} (marked uncertain by the model)",
+                "unrecognised": f"{mcat} (not a category on the list)",
+                "no_answer": "sensitivity question left unanswered"}[ans["state"]]
+        why.append(f"model: {note} → access review required")
+        if level == "open":
+            level = "unresolved"
     return {"restrict": "restricted"}.get(level, level), why
 
 
@@ -239,11 +332,27 @@ def score(rows: list[dict], records: list[dict], brief: Brief, use_embeddings: b
         if ev >= 0.6 and ev >= rv:
             if base["s02_band"] != "low" or "exclusion" not in base["s02_rationale"]:
                 base.update({"s02_score": min(base["s02_score"], 0.2), "s02_band": "low",
+                             "s02_collecting_score": min(base.get("s02_collecting_score", 0.2), 0.2),
+                             "s02_collecting_band": "low", "s02_raised_by_access": False,
                              "s02_rationale": f"[coverage] matches the brief's drop criterion: \"{ec.text}\""})
-        elif rv >= 0.5 and 0.35 + 0.5 * rv > base["s02_score"]:
+        elif rv >= 0.5:
             sc = round(min(1.0, 0.35 + 0.5 * rv), 4)
-            base.update({"s02_score": sc, "s02_band": "high" if sc >= relevance.BAND_HIGH else "mid",
-                         "s02_rationale": f"[coverage] matches the brief's keep criterion: \"{rc.text}\""})
+            band = "high" if sc >= relevance.BAND_HIGH else "mid"
+            # The keep criterion sets collecting value even when an access instruction
+            # had already raised the review ranking above it.
+            if sc > base.get("s02_collecting_score", base["s02_score"]):
+                base.update({"s02_collecting_score": sc, "s02_collecting_band": band})
+            if sc > base["s02_score"]:
+                base.update({"s02_score": sc, "s02_band": band,
+                             "s02_rationale": f"[coverage] matches the brief's keep criterion: \"{rc.text}\""})
+            elif base.get("s02_raised_by_access") and rc.text not in base["s02_rationale"]:
+                # Drop the sentences that said no collecting criterion matched: one does.
+                kept = [x for x in re.split(r"(?<=[.])\s+", base["s02_rationale"])
+                        if "no criterion" not in x.lower() and "not a collecting criterion" not in x.lower()]
+                base["s02_rationale"] = " ".join(kept).rstrip(". ") + \
+                    f". It also matches the brief's keep criterion: \"{rc.text}\""
+            base["s02_raised_by_access"] = base["s02_band"] != base.get("s02_collecting_band", base["s02_band"]) \
+                and bool(base.get("s02_raised_by_access"))
         out[row["file_uid"]] = base
     return out
 
@@ -264,11 +373,18 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
         band = sc.get("s02_band", "low")
         t = {"file_uid": row["file_uid"], "path": rec["path"], "folder": rec["folder"],
              "score": sc.get("s02_score", 0.0), "band": band,
+             # Collecting value alone; `band` is the review ranking, which an
+             # access instruction may have raised (finding 08).
+             "collecting_band": sc.get("s02_collecting_band", band),
+             "collecting_score": sc.get("s02_collecting_score", sc.get("s02_score", 0.0)),
+             "raised_by_access": bool(sc.get("s02_raised_by_access")),
              "relevance_why": (sc.get("s02_rationale") or "").split("] ", 1)[-1],
              "access": "open", "access_why": [], "bucket": None, "why": "", "pulled_in_by": None,
              "flags": []}
         access, awhy = access_for(rec, policy)
         t["access"], t["access_why"] = access, awhy
+        ans = model_answer(rec)
+        t["model_answer"], t["model_category"], t["model_reason"] = ans["state"], ans["category"], ans["reason"]
 
         if rec["structural_exclusion"] == "zero_byte" and (rec["extension"] or "").lower() in EMPTY_REVIEW_EXT:
             t["bucket"] = "review"
@@ -276,17 +392,20 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
             t["flags"] += ["empty_file", "route_human"]
         elif rec["structural_exclusion"] and rec["structural_exclusion"] != "near_duplicate_image":
             t["bucket"], t["why"] = "exclude_system", f"structural exclusion: {rec['structural_exclusion']}"
-            t["band"] = "none"
+            t["band"] = t["collecting_band"] = "none"
         elif rec["handler"] == "system":
             t["bucket"], t["why"] = "exclude_system", "operating-system or application file"
-            t["band"] = "none"
+            t["band"] = t["collecting_band"] = "none"
         elif rec["duplicate_of"] and not rec.get("near_duplicate_of") and rec["duplicate_of"] not in sys_excluded:
             t["bucket"], t["why"] = "exclude_duplicate", f"exact copy of {rec['duplicate_of']}"
-            t["band"] = "none"
+            t["band"] = t["collecting_band"] = "none"
         elif access == "restricted":
             t["bucket"], t["why"] = "restricted", "; ".join(awhy)
         elif access == "warn":
             t["bucket"], t["why"] = "keep_with_warning", "; ".join(awhy)
+        elif access == "unresolved":
+            t["bucket"], t["why"] = "review", "; ".join(awhy)
+            t["flags"] += ["access_unresolved", "route_human"]
         elif rec["understood"] == "none" or rec["needs"] == "human":
             t["bucket"] = "review"
             t["why"] = rec.get("handler_error") or f"content could not be read ({rec['format'] or rec['extension']})"
@@ -344,13 +463,19 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
                 t["bucket"] = "review"
                 t["why"] = "another file has the same name once whitespace and Unicode form are normalised"
                 t["flags"].append("route_human")
-        mcat = model_category((rec.get("model") or {}).get("output") or {})
-        if mcat and mcat not in MODEL_CATEGORIES:
+        mcat = ans["category"]
+        if ans["state"] == "unrecognised":
             t["flags"].append("model_category_unrecognised")
             if t["bucket"] in ("low_value", "unread"):
                 t["bucket"] = "review"
                 t["why"] = f"model gave a sensitivity label outside the list ({mcat}); a person decides"
                 t["flags"].append("route_human")
+        if ans["state"] in UNRESOLVED:
+            # Stricter suggestions and exclusions above keep their bucket, but the
+            # unsettled model evidence stays on the record and routes to a person.
+            for f in ("access_unresolved", "route_human"):
+                if f not in t["flags"]:
+                    t["flags"].append(f)
         if rec["pii"].get("contains_pii"):
             t["flags"].append("contains_pii")
         if rec["pii"].get("form_with_pii"):
