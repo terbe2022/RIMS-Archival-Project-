@@ -18,7 +18,7 @@ What it reports, worst failure first:
                   nothing to measure (no file expected restricted, or none
                   suggested) is null in the JSON, never 0.
     routing       labelled-sensitive files that reached a person: access not
-                  open (including unresolved), or the review or unread bucket
+                  open (including unresolved and not_assessed), or the review or unread bucket
     warning       harmful-content statement suggested where the key expects one
     exclusions    system files and exact duplicates, and anything wrongly excluded
     review        near-duplicates and unreadable files routed to a person

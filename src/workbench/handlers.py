@@ -94,11 +94,27 @@ def peek_email(row: dict) -> dict:
     try:
         from . import mail
         m = mail.read(row["path_raw"])
-        h = m.get("headers") or {}
-        text = "\n".join(f"{k}: {h.get(k)}" for k in ("from", "to", "date", "subject") if h.get(k))
-        text += "\n\n" + (m.get("body") or "")
-        facts = {"email_from": h.get("from"), "email_date": h.get("date"),
-                 "email_subject": h.get("subject"), "attachments": m.get("attachments")}
+        # mail.read returns manifest columns (mail_subject, _text, ...), not "headers" and
+        # "body". Reading those two keys gave every message two characters of text while
+        # the file was recorded as fully understood: no body was ever screened.
+        if m.get("s03_status") != "ok":
+            return _result("", {}, "none", "human", "mail.read", m.get("s03_error") or "message could not be parsed")
+        from email import message_from_binary_file, policy as _policy
+        from email.header import decode_header, make_header
+        with open(row["path_raw"], "rb") as fh:
+            h = message_from_binary_file(fh, policy=_policy.compat32)
+
+        def hv(k):
+            try:
+                return str(make_header(decode_header(str(h.get(k) or ""))))
+            except Exception:                                # noqa: BLE001
+                return str(h.get(k) or "")
+        head = {k: hv(k) for k in ("from", "to", "cc", "date")}
+        head["subject"] = m.get("mail_subject") or hv("subject")
+        text = "\n".join(f"{k}: {head[k]}" for k in ("from", "to", "cc", "date", "subject") if head.get(k))
+        text += "\n\n" + (m.get("_text") or "")
+        facts = {"email_from": head["from"], "email_date": head["date"],
+                 "email_subject": head["subject"], "attachments": m.get("mail_has_attachment")}
         return _result(text, facts, "full", None, "mail.read")
     except Exception as e:                                   # noqa: BLE001
         return _result("", {}, "none", "human", "mail.read", f"{type(e).__name__}: {e}")
@@ -281,8 +297,22 @@ def peek_database(row: dict) -> dict:
             import sqlite3
             con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
             tables = [r[0] for r in con.execute("select name from sqlite_master where type='table'")]
+            # Column names and a few rows per table: table names alone say nothing about
+            # what the database holds (coordinates, names, identifiers).
+            lines, cols_by = [], {}
+            for t in tables[:40]:
+                try:
+                    cur = con.execute(f'select * from "{t}" limit 20')
+                    cols = [d[0] for d in cur.description]
+                    cols_by[t] = cols
+                    lines.append(f"{t}: " + ", ".join(cols))
+                    lines += [", ".join("" if v is None else str(v)[:80] for v in r) for r in cur
+                              if not any(isinstance(v, bytes) for v in r)]
+                except Exception:                            # noqa: BLE001
+                    lines.append(t)
             con.close()
-            return _result("\n".join(tables), {"format": "SQLite", "tables": tables}, "partial", None, "sqlite")
+            return _result("\n".join(lines), {"format": "SQLite", "tables": tables, "columns": cols_by},
+                           "partial", None, "sqlite")
         strings = _printable_strings(data, 4, 600)
         user = [s for s in strings if not s.startswith(("MSys", "Jet", "Standard", "ACE"))]
         return _result("\n".join(user[:600]), {"format": "Access/Jet" if b"Standard Jet DB" in data[:64]
@@ -321,7 +351,39 @@ def peek_legacy_binary(row: dict) -> dict:
         return _result("", {}, "none", "human", "legacy", f"{type(e).__name__}: {e}")
 
 
+def _looks_like_text(raw: bytes) -> bool:
+    """Plain text under an extension nobody registered (.geojson, .vcf, .prj, .gpx, .kml)."""
+    if not raw or b"\x00" in raw:
+        return False
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError as e:
+        if e.start < len(raw) - 4:                           # not just a character cut at the end
+            return False
+    ctrl = sum(1 for b in raw if b < 32 and b not in (9, 10, 13))
+    return ctrl <= len(raw) // 200
+
+
 def peek_unknown(row: dict) -> dict:
+    # An unregistered extension is not an unreadable file. If the bytes are text, read
+    # them: site coordinates in a .geojson and a contact list in a .vcf went unscreened
+    # because the format had no handler.
+    try:
+        with open(row["path_raw"], "rb") as fh:
+            raw = fh.read(MAX_TEXT * 2)
+        if _looks_like_text(raw):
+            text = raw.decode("utf-8", "ignore")
+            if "<svg" in text[:2000].lower():
+                # A drawing: its words are the text nodes and comments. Path data is
+                # thousands of digits that read as card and phone numbers.
+                words = re.findall(r"<!--(.*?)-->|<(?:text|title|desc|tspan)\b[^>]*>([^<]+)<", text, re.S)
+                text = "\n".join(" ".join(w).strip() for w in words if "".join(w).strip())
+                return _result(text, {"format": "SVG drawing"}, "partial" if text else "metadata_only",
+                               None if text else "vision", "svg.text")
+            return _result(text, {"format": "plain text (unregistered extension)", "lines": text.count("\n")},
+                           "full" if len(raw) < MAX_TEXT * 2 else "partial", None, "text.sniffed")
+    except Exception:                                        # noqa: BLE001
+        pass
     return _result("", {"format": row.get("s01_format_name") or "unidentified"},
                    "none", "human", "none",
                    "no handler for this format; routed to a person")

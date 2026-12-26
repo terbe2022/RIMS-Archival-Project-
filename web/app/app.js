@@ -36,7 +36,8 @@ const RETENTION = [["keep", "Retain"], ["keep_context", "Retain for context"], [
 const ACCESS_DECISION = [["open", "Open"], ["restrict", "Restrict access"], ["warn", "Open with harmful-content statement"],
   ["redact", "Redact, then release"]];
 const ACCESS_LABEL = {open: "open", warn: "open with harmful-content statement", redact: "redact, then release",
-  restricted: "restrict", unresolved: "none — unresolved, a person must decide"};
+  restricted: "restrict", unresolved: "none — unresolved, a person must decide",
+  not_assessed: "none — content not read, not assessed"};
 const SENS = ["human_remains", "indigenous_cultural", "racialized_content", "hate_symbol", "graphic_violence", "nudity",
   "medical", "sensitive_location", "minor_child", "hr_personnel", "ferpa_student", "credentials", "financial_personal",
   "pii_ssn", "pii_contact", "other"];
@@ -636,7 +637,7 @@ async function viewReview(main, args) {
     body = `<h3 class="serif">Sensitivity</h3><p>${d.cards.possible_sensitivity} file(s) have a possible concern flagged by the system: by word matching, by a model, or by a restriction recorded at intake.
       These are suggestions for a person to check.</p>
       <h3>Suggested access</h3>
-      ${bars(Object.entries(d.access || {}).map(([k, n]) => [k, `Suggested access: ${ACCESS_LABEL[k] || k}`, n, `access=${k}`]), k => k === "open" ? "b3" : k === "unresolved" ? "hatch" : "amber")}
+      ${bars(Object.entries(d.access || {}).map(([k, n]) => [k, `Suggested access: ${ACCESS_LABEL[k] || k}`, n, `access=${k}`]), k => k === "open" ? "b3" : k === "unresolved" || k === "not_assessed" ? "hatch" : "amber")}
       <h3 style="margin-top:16px">Possible concerns found by word matching (strong evidence)</h3>${cats.length ? bars(cats.map(([k, n]) => [k, words(k), n, `sens=${k}`]), () => "amber")
         : `<p class='muted'>None found by word matching.${d.cards.possible_sensitivity ? ` The ${d.cards.possible_sensitivity} file(s) above were flagged by a model or by a restriction recorded at intake.` : ""}</p>`}
       ${weak.length ? `<details><summary>Weak hints: files where only a single word or phrase matched (not counted as flagged)</summary>
@@ -923,9 +924,10 @@ async function openFile(i) {
   const maText = {none: "no concern", recognised: words(ma.category), uncertain: `${words(ma.category)} (the model marked this uncertain)`,
     unrecognised: `“${words(ma.category)}” (not a category on the list)`, no_answer: "the sensitivity question was left unanswered",
     failed: "the model could not be reached for this file"}[ma.state];
-  const concern = (t.access && !["open", "unresolved"].includes(t.access)) || strong || pii.length
+  const concern = (t.access && !["open", "unresolved", "not_assessed"].includes(t.access)) || strong || pii.length
     ? `<span class="chip warn">Possible concern: please check</span>`
     : unresolved ? `<span class="chip warn">No access suggestion: unresolved, you need to decide</span>`
+    : t.access === "not_assessed" ? `<span class="chip warn">No access suggestion: the content was not read</span>`
     : sens.length ? `<span class="chip unk">Weak hint only</span>`
     : ma.state === "none" ? `<span class="chip ok">Model reported no concern</span>`
     : `<span class="chip">No concern found by the automatic checks. No model examined this file.</span>`;
@@ -966,6 +968,7 @@ async function openFile(i) {
       ${[].concat(t.access_why || []).filter(Boolean).map(x => `<p class="muted">${esc(plainRule(x) || x)}</p>`).join("")}
       ${maText ? `<p><b>The model's answer:</b> ${esc(maText)}${ma.reason ? `. <span class="muted">Its reason: “${esc(ma.reason)}”</span>` : ""}</p>` : ""}
       ${unresolved ? `<p class="muted">The model's answer does not match any of the concern types this accession has rules for, so no access level is suggested and a person decides. It is not a finding of "no concern".</p>` : ""}
+      ${t.access === "not_assessed" ? `<p class="muted">The system could not read this file's content, so it made no access suggestion. It is not a finding of "no concern": a person decides.</p>` : ""}
       ${sens.length ? `<ul>${sens.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
       ${pii.length ? `<p class="muted">Personal identifiers found: ${esc([...new Set(pii.map(p => LABELS[p.type] || lc(words(p.type))))].join(", "))} (${pii.length} place(s)).</p>` : ""}
       <form id="rev" onsubmit="return false">

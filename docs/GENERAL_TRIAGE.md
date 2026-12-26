@@ -76,7 +76,9 @@ Relevance is the existing clause scorer, plus a coverage score that rewards shor
 
 Relevance is recorded twice. `band` and `score` are the review order, which an access instruction in the brief can raise so that sensitive material surfaces sooner. `collecting_band` and `collecting_score` are what the keep and drop criteria alone say, and `raised_by_access` marks a file whose review order was raised by an access instruction. The review screens show collecting value as relevance. Thresholds are the same for both (High from 0.55, Moderate from 0.30).
 
-Each file then gets an **access** level (`open`, `warn`, `redact`, `restricted` or `unresolved`: the most restrictive of its strong cues, PII and any confident model category, under the brief's policy) and one **bucket**.
+Each file then gets an **access** level (`open`, `warn`, `redact`, `restricted`, `unresolved` or `not_assessed`: the most restrictive of its strong cues, PII and any confident model category, under the brief's policy) and one **bucket**.
+
+Access is `not_assessed` when the file's content was never read (an image or scan with no model, an unsupported or unreadable format) and nothing else set a level. No level is claimed: the file does not read as open, it is not counted on the Possible sensitivity card (nothing was found), and it counts toward Need attention. Buckets are unchanged by this.
 
 Access is `unresolved` when a model answered the sensitivity question with a label outside the category list, marked its answer uncertain or left the question unanswered, and plain code found nothing stricter. The file goes to `review` with the flags `access_unresolved` and `route_human`, and a person settles access. Only an explicit "none" from the model reads as no concern. `triage.csv` keeps the model's answer as given in `model_answer` (`not_asked`, `failed`, `no_answer`, `none`, `recognised`, `uncertain`, `unrecognised`), `model_category` and `model_reason`. A placeholder such as "No description provided." does not count as a model description.
 

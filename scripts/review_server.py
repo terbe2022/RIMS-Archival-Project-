@@ -1072,7 +1072,10 @@ def _strong(s):
 def _sensitive(r, s):
     """Possible sensitivity = not open, a strong cue, or personal identifiers. Weak cues
     (a single word like 'appointment') are shown separately so the count stays meaningful."""
-    return r["access"] != "open" or bool(_strong(s)) or bool((s.get("pii") or {}).get("contains_pii"))
+    # not_assessed is the absence of evidence (content never read); those files are on
+    # the Unable to assess card, not counted here as a possible concern.
+    return r["access"] not in ("open", "not_assessed") or bool(_strong(s)) \
+        or bool((s.get("pii") or {}).get("contains_pii"))
 
 
 def _attention(r, s):

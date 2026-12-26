@@ -21,6 +21,7 @@ Readers tolerate runs and decision entries written before the change.
 | `triage.csv` adds `collecting_band`, `collecting_score`, `raised_by_access` | Finding 08 — collecting value is recorded apart from the review order (`band`, `score`), which an access instruction can raise |
 | `triage.csv` adds `model_answer`, `model_category`, `model_reason` | Finding 06 — the model's sensitivity answer is kept as given, in one of seven states |
 | `triage.csv` `access` gains the value `unresolved`; new flag `access_unresolved` | Finding 06 — a model answer that policy cannot apply no longer reads as `open` |
+| `triage.csv` `access` gains the value `not_assessed` | A file whose content was never read no longer reads as `open`; buckets are unchanged. Email bodies, text under unregistered extensions and SQLite sample rows are now read, so `text_chars`, cues and outcomes of those files change |
 | `decisions.jsonl` entries add `retention`, `access_decision`, `needs_review`, `answers`, `pending` and, when sent, `description_correction` | Finding 11 — retention and access are separate answers; "further review needed" is pending, not decided. `decision` is still written as a one-word summary |
 | `export.csv` adds `retention`, `access_decision`, `review_status`, `description_correction` as its last columns | Finding 11 |
 | `export.csv` then adds `collecting_band`, `raised_by_access` after those; a cell starting `=`, `+`, `-` or `@` gets a leading apostrophe | Finding 08 (the export showed only the review-order band); spreadsheet formula cells |
