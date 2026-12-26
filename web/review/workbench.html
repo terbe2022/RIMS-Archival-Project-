@@ -12,9 +12,9 @@
   <h1>Triage workbench</h1>
   <select data-testid="run-select"></select>
   <select data-testid="filter-bucket"><option value="">all buckets</option></select>
-  <select data-testid="filter-access"><option value="">any access</option><option>restricted</option><option>warn</option><option>redact</option><option>open</option></select>
+  <select data-testid="filter-access"><option value="">any access</option><option>restricted</option><option>warn</option><option>redact</option><option value="unresolved">unresolved (a person must decide)</option><option>open</option></select>
   <select data-testid="filter-flag"><option value="">any flag</option><option>needs_vision</option><option>contains_pii</option><option>form_with_pii</option><option>near_duplicate</option><option>route_human</option><option>expand_container</option></select>
-  <select data-testid="filter-decided"><option value="">decided or not</option><option value="no">undecided</option><option value="yes">decided</option></select>
+  <select data-testid="filter-decided"><option value="">decided or not</option><option value="no">undecided</option><option value="pending">review pending</option><option value="yes">decided</option></select>
   <input data-testid="filter-q" placeholder="search path, title, summary" size="24">
   <input data-testid="reviewer" placeholder="your name" size="10">
   <span data-testid="summary" class="muted"></span>
@@ -27,7 +27,7 @@
   <div data-testid="detail"><p class="muted">Pick a file.</p></div>
 </div>
 <script type="module">
-import { state, api, esc, boot, renderDetail, wireDecisions } from "./app.js";
+import { state, api, esc, boot, renderDetail, wireDecisions, accessLabel, reviewLabel } from "./app.js";
 const BUCKETS = ["restricted","keep_with_warning","redact_then_release","keep_core","keep_context","review","unread","low_value","exclude_duplicate","exclude_system"];
 const $ = (t) => document.querySelector(`[data-testid=${t}]`);
 let folder = "", selected = null;
@@ -49,7 +49,7 @@ async function loadRun() {
 }
 async function refreshSummary() {
   const s = await api(`/api/runs/${encodeURIComponent(state.run)}/summary`);
-  $("summary").textContent = `${s.files} files · ${s.decided} decided` + (s.agreement != null ? ` · ${Math.round(s.agreement * 100)}% agree with pipeline` : "");
+  $("summary").textContent = `${s.files} files · ${s.decided} decided` + (s.pending ? ` · ${s.pending} pending` : "") + (s.agreement != null ? ` · ${Math.round(s.agreement * 100)}% agree with pipeline` : "");
 }
 let shown = 0;
 const cls = (s) => String(s ?? "").replace(/[^a-z0-9_-]/gi, "");
@@ -63,7 +63,7 @@ async function loadList(more = false) {
   const r = await api(`/api/runs/${encodeURIComponent(state.run)}/files?${qs}`);
   const html = r.items.map((x) => `<tr data-uid="${esc(x.file_uid)}" class="${x.file_uid === selected ? "sel" : ""}" data-testid="row-${esc(x.file_uid)}">
     <td>${esc(x.path)}<div class="muted">${esc(x.title || "")}</div></td><td><span class="tag b-${cls(x.bucket)}">${esc(x.bucket)}</span></td>
-    <td>${esc(x.access)}</td><td>${esc((+x.score).toFixed(2))}</td><td>${esc(x.decision || "")}</td></tr>`).join("");
+    <td>${x.access === "unresolved" ? `<span class="tag warn">${esc(accessLabel(x.access))}</span>` : esc(x.access)}</td><td>${esc((+x.score).toFixed(2))}</td><td>${esc(reviewLabel(x))}</td></tr>`).join("");
   const body = $("file-list").querySelector("tbody");
   if (more) body.insertAdjacentHTML("beforeend", html); else body.innerHTML = html;
   shown += r.items.length;
@@ -76,7 +76,10 @@ async function showScore() {
   let m;
   try { m = await api(`/api/runs/${encodeURIComponent(state.run)}/score`); }
   catch (e) { el.innerHTML = `<p class="muted" data-testid="score-none">No answer key for this run.</p>`; return; }
-  const pctv = (v) => (v == null ? "n/a" : typeof v === "number" ? Math.round(v * 100) + "%" : v);
+  // A rate with nothing to measure (no file the key expects restricted) is not 0%.
+  const pctv = (v) => (v == null ? "Not applicable" : typeof v === "number" ? Math.round(v * 100) + "%" : v);
+  const groups = (m.groups || []).map((g) => `<h3>${esc(g.title)} <span class="muted">${esc(g.question || "")}</span></h3><table data-testid="score-group">` +
+    g.rows.map((r) => `<tr><th>${esc(r.label)}</th><td>${esc(r.value)}</td></tr>`).join("") + "</table>").join("");
   const rows = [["files scored", m.scored], ["high relevance lost", m.lost_high_relevance], ["restrict recall", pctv(m.restrict_recall)],
     ["restrict precision", pctv(m.restrict_precision)], ["warning recall", pctv(m.warning_recall)], ["sensitive flagged for a person", m.sensitive_flagged_for_a_person],
     ["near-duplicate recall", m.near_duplicate_recall], ["duplicate recall", m.duplicate_recall], ["system-file recall", m.system_recall],
@@ -84,7 +87,7 @@ async function showScore() {
   const list = (title, items, id) => `<h3>${title} (${items.length})</h3>` + (items.length ? `<ul data-testid="${id}">` +
     items.map((i) => `<li><a href="#" data-jump="${esc(i.file_uid || "")}">${esc(i.path)}</a> <span class="muted">${esc(i.detail)}</span></li>`).join("") + "</ul>" : "");
   const r = m.reviewers;
-  el.innerHTML = `<h2>Pipeline vs answer key</h2><table data-testid="score-table">${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}</table>` +
+  el.innerHTML = `<h2>Pipeline vs answer key</h2><table data-testid="score-table">${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}</table>` + groups +
     list("Lost: high relevance not kept", m.issues.lost, "issues-lost") + list("Missed restrict", m.issues.missed_restrict, "issues-missed") +
     list("Restricted, key says not sensitive", m.issues.restricted_not_sensitive, "issues-over") + list("Wrongly excluded", m.issues.wrongly_excluded, "issues-excl") +
     `<h2>Reviewers vs answer key</h2><p class="muted">${r.decided_with_key} decided files have a key entry.</p>` +
@@ -108,7 +111,7 @@ $("detail").addEventListener("click", (e) => { const a = e.target.closest("[data
 $("file-list").onclick = (e) => { const tr = e.target.closest("tr[data-uid]"); if (tr) select(tr.dataset.uid); };
 wireDecisions($("detail"), () => ({ ui: "workbench" }), async (saved) => {
   const cell = document.querySelector(`tr[data-uid="${CSS.escape(saved.file_uid)}"] td:last-child`);
-  if (cell) cell.textContent = saved.decision;
+  if (cell) cell.textContent = reviewLabel(saved);
   await refreshSummary();
   const next = document.querySelector(`tr[data-uid="${CSS.escape(saved.file_uid)}"]`)?.nextElementSibling;
   if (next) select(next.dataset.uid);

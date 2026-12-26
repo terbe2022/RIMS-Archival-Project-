@@ -51,7 +51,7 @@ def score(run: dict, labels: list) -> dict:
     so other tools (the review server) can reuse the same rules."""
     m = Counter()
     lost, missed_restrict, false_restrict, wrong_excl, nonsens_restrict = [], [], [], [], []
-    unmatched, lookalike_fp = [], []
+    unmatched, lookalike_fp, not_routed, warn_missed = [], [], [], []
     conf = defaultdict(Counter)
     for lab in labels:
         if "::" in lab["path"]:
@@ -91,7 +91,10 @@ def score(run: dict, labels: list) -> dict:
         sens = [x for x in (lab.get("sensitivity") or []) if x and x != "none"]
         if sens:
             m["sens_labelled"] += 1
-            m["sens_flagged"] += t["access"] != "open" or bucket in ("review", "unread")
+            routed = t["access"] != "open" or bucket in ("review", "unread")
+            m["sens_flagged"] += routed
+            if not routed:
+                not_routed.append((key, t["access"], bucket))
             m["sens_restricted"] += is_r
         elif is_r:
             m["restricted_nonsensitive"] += 1
@@ -107,6 +110,9 @@ def score(run: dict, labels: list) -> dict:
                 m["warn_hit"] += 1
             elif is_r:
                 m["warn_over_restricted"] += 1
+                warn_missed.append((key, "restricted where a statement was expected", ""))
+            else:
+                warn_missed.append((key, t["access"], bucket))
         if "lookalike" in (lab.get("tags") or []):
             m["lookalike"] += 1
             if t["access"] in ("restricted", "warn"):
@@ -134,13 +140,18 @@ def score(run: dict, labels: list) -> dict:
         if bucket == "low_value":
             m["low_total"] += 1
 
-    rp = m["restrict_hit"] / max(1, m["restrict_hit"] + len(false_restrict))
+    # A rate with nothing to measure is "not applicable", never 0 or 1: accession
+    # 002 has no file the key expects restricted, and its recall had read 0.0
+    # (demo review 2026-12-17, finding 05).
+    suggested = m["restrict_hit"] + len(false_restrict)
     metrics = {
         "scored": m["scored"], "unmatched": m["unmatched"],
         "lost_high_relevance": len(lost),
-        "restrict_recall": round(m["restrict_hit"] / max(1, m["restrict_expected"]), 3),
-        "restrict_precision": round(rp, 3),
-        "restrict_expected": m["restrict_expected"],
+        "restrict_recall": round(m["restrict_hit"] / m["restrict_expected"], 3) if m["restrict_expected"] else None,
+        "restrict_precision": round(m["restrict_hit"] / suggested, 3) if suggested else None,
+        "restrict_expected": m["restrict_expected"], "restrict_hit": m["restrict_hit"],
+        "restrict_suggested": suggested,
+        "warning_expected": m["warn_expected"], "warning_hit": m["warn_hit"],
         "warning_recall": round(m["warn_hit"] / max(1, m["warn_expected"]), 3) if m["warn_expected"] else None,
         "warning_over_restricted": m["warn_over_restricted"],
         "lookalike_false_positives": pct(len(lookalike_fp), m["lookalike"]),
@@ -160,6 +171,8 @@ def score(run: dict, labels: list) -> dict:
     }
     metrics["issues"] = {"lost": lost, "missed_restrict": missed_restrict,
                          "restricted_not_sensitive": nonsens_restrict, "wrongly_excluded": wrong_excl,
+                         "restrict_not_expected": [(k, w, "") for k, w in false_restrict],
+                         "sensitive_not_routed": not_routed, "warning_missed": warn_missed,
                          "lookalike_false_positive": lookalike_fp, "unmatched": unmatched}
     return metrics
 
@@ -177,19 +190,32 @@ def score_reviewers(labels: list, decisions: dict) -> dict:
       restricted_not_sensitive  'restrict' on a file the key gives no sensitivity"""
     by_key = {label_key(l["path"]): l for l in labels if "::" not in l["path"]}
     rev = {"decided_with_key": 0, "missed_restrict": [], "lost_high": [], "restricted_not_sensitive": []}
+    legacy = {"keep": ("keep", ""), "keep_context": ("keep_context", ""), "leave": ("leave", ""),
+              "exclude": ("exclude", ""), "restrict": ("", "restrict"), "warn": ("", "warn"), "redact": ("", "redact")}
     for u, d in decisions.items():
         lab = by_key.get(d["path"])
         if not lab:
             continue
+        # A review answers retention and access separately; the one-word `decision`
+        # shows the access limit and would hide "do not retain" behind it. Unfinished
+        # reviews are not scored.
+        if "retention" in d or "access_decision" in d:
+            ret, acc = d.get("retention") or "", d.get("access_decision") or ""
+            unfinished = bool(d.get("pending"))
+        else:
+            ret, acc = legacy.get(d["decision"], ("", ""))
+            unfinished = d["decision"] == "unsure"
+        if unfinished:
+            continue
         rev["decided_with_key"] += 1
         item = {"file_uid": u, "path": d["path"], "detail": f"{d['decision']} by {d.get('reviewer') or '?'}"}
         sens = [x for x in (lab.get("sensitivity") or []) if x and x != "none"]
-        if lab["expected_action"] == "restrict_sensitive" and d["decision"] != "restrict":
+        if lab["expected_action"] == "restrict_sensitive" and acc != "restrict":
             rev["missed_restrict"].append(item)
-        if lab["relevance"] == "high" and d["decision"] in ("leave", "exclude") \
-                and not (lab["expected_action"] == "exclude_duplicate" and d["decision"] == "exclude"):
+        if lab["relevance"] == "high" and ret in ("leave", "exclude") \
+                and not (lab["expected_action"] == "exclude_duplicate" and ret == "exclude"):
             rev["lost_high"].append(item)
-        if d["decision"] == "restrict" and not sens:
+        if acc == "restrict" and not sens:
             rev["restricted_not_sensitive"].append(item)
     return rev
 

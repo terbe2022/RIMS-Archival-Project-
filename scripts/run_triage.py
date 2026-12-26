@@ -44,10 +44,10 @@ from workbench import handlers, lanes, models, redaction, semantic, stage01, sta
 from workbench.schema import manifest as M          # noqa: E402
 
 
-def accession_for(b: B.Brief, root: Path) -> dict:
+def accession_for(b: B.Brief, root: Path, received: date | None = None) -> dict:
     """A run identity for any brief. Archival accessions carry their registry
     fields through the existing runner; a general brief gets a plain one."""
-    received = date.today()
+    received = received or date.today()
     uid = f"RUN-{B_slug(b.id)}-{received:%Y%m%d}"
     return {"accession_uid": uid, "record_series": "000000", "record_group": None,
             "series": None, "subseries": None, "accession_type": b.appraisal_ruleset,
@@ -85,6 +85,9 @@ def main() -> int:
     ap.add_argument("--name-detector", default="heuristic", choices=["heuristic", "spacy", "presidio"])
     ap.add_argument("--embeddings", action="store_true", help="sentence-transformer relevance (CPU, slower)")
     ap.add_argument("--top", type=int, default=50, help="rows in ranked.csv")
+    ap.add_argument("--received", metavar="YYYY-MM-DD", default=None, type=date.fromisoformat,
+                    help="date the run identity is stamped with (default: today). File identifiers derive from "
+                         "it, so pass the original date to rebuild a published run with the same identifiers")
     ap.add_argument("--exclude-glob", action="append", default=[],
                     help="leave matching paths out of the run entirely (e.g. a test set's SOURCES.md); repeatable")
     args = ap.parse_args()
@@ -103,7 +106,7 @@ def main() -> int:
         return 3
 
     timings = {}
-    acc = accession_for(b, root)
+    acc = accession_for(b, root, args.received)
     print(f"brief {b.id} ({b.purpose}) · root {root} · models {profile}")
 
     s = time.perf_counter()
@@ -195,7 +198,8 @@ def main() -> int:
     with open(out / "semantic_layer.jsonl", "w", encoding="utf-8") as fh:
         for rec in records:
             fh.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
-    tcols = ["path", "bucket", "why", "band", "score", "access", "access_why", "flags", "pulled_in_by",
+    tcols = ["path", "bucket", "why", "band", "score", "collecting_band", "collecting_score", "raised_by_access",
+             "access", "access_why", "model_answer", "model_category", "model_reason", "flags", "pulled_in_by",
              "relevance_why", "redacted_copy", "folder", "file_uid"]
     for t in results:
         rec = rec_by[t["file_uid"]]

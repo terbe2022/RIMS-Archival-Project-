@@ -9,7 +9,7 @@
   <select data-testid="run-select"></select>
   <label>Show <select data-testid="queue-filter">
     <option value="needs">needs a person</option><option value="unread">unread (needs a model)</option>
-    <option value="all">everything</option><option value="decided">already decided</option></select></label>
+    <option value="all">everything</option><option value="pending">review pending</option><option value="decided">already decided</option></select></label>
   <input data-testid="reviewer" placeholder="your name" size="12">
   <span data-testid="queue-progress" class="muted"></span>
   <button data-testid="prev">← prev</button><button data-testid="next">next →</button>
@@ -23,7 +23,7 @@ const card = document.querySelector("[data-testid=queue-card]");
 let items = [], i = 0;
 const filters = {
   needs: () => ({ ...state.features.queue.default_filter }),
-  unread: () => ({ bucket: "unread" }), all: () => ({}), decided: () => ({ decided: "yes" }),
+  unread: () => ({ bucket: "unread" }), all: () => ({}), pending: () => ({ decided: "pending" }), decided: () => ({ decided: "yes" }),
 };
 async function load() {
   localStorage.setItem("run", state.run);

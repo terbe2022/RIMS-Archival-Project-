@@ -52,12 +52,21 @@ LABELS = REPO / "validation" / "synthetic-accessions" / "labels"
 import sys as _sys
 _sys.path.insert(0, str(REPO / "src"))
 from workbench.jobs import JobError, JobManager  # noqa: E402
+from workbench import triage as _triage  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("eval_triage", REPO / "scripts" / "eval_triage.py")
 eval_triage = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(eval_triage)
 
 DECISIONS = {"keep", "keep_context", "restrict", "warn", "redact", "leave", "exclude", "unsure"}
+# A review answers two questions and may leave either open (demo review 2026-12-17,
+# finding 11): is the file retained, and who may see it. `decision` above is the
+# one-word summary the older screens send and every export keeps.
+RETENTION = {"", "keep", "keep_context", "leave", "exclude"}
+ACCESS_DECISION = {"", "open", "restrict", "warn", "redact"}
+_LEGACY = {"keep": ("keep", ""), "keep_context": ("keep_context", ""), "leave": ("leave", ""),
+           "exclude": ("exclude", ""), "restrict": ("", "restrict"), "warn": ("", "warn"),
+           "redact": ("", "redact"), "unsure": ("", "")}
 RELEVANCE = {"high", "moderate", "low", "none", ""}
 SENSITIVITY = {"", "none", "human_remains", "indigenous_cultural", "racialized_content", "hate_symbol",
                "graphic_violence", "nudity", "medical", "sensitive_location", "minor_child", "hr_personnel",
@@ -160,24 +169,70 @@ def current(entries: list[dict]) -> dict[str, dict]:
     return state
 
 
+def axes(e: dict) -> tuple[str, str, bool]:
+    """(retention, access decision, further review needed) of a saved entry.
+    Entries written before the two questions were separated carry only `decision`."""
+    if "retention" in e or "access_decision" in e or "needs_review" in e:
+        return e.get("retention") or "", e.get("access_decision") or "", bool(e.get("needs_review"))
+    ret, acc = _LEGACY.get(e.get("decision"), ("", ""))
+    return ret, acc, e.get("decision") == "unsure"
+
+
+def pending(e: dict) -> bool:
+    """A review is finished when retention is answered and no further review is asked for.
+    "Further review needed" is a note that the work is not done, not a decision, so it
+    no longer counts toward progress (finding 11)."""
+    ret, acc, needs = axes(e)
+    if e.get("answers") != "separate":
+        return needs                     # one answer stood for the whole review
+    return needs or not ret
+
+
+def summarise(ret: str, acc: str, needs: bool) -> str:
+    """One word for older screens and exports: the access limit if there is one, else retention."""
+    if acc in ("restrict", "warn", "redact"):
+        return acc
+    return ret or "unsure"
+
+
+def review_state(decisions: dict) -> dict:
+    """file_uid -> "decided" | "pending" for every file with a saved review."""
+    return {u: ("pending" if pending(e) else "decided") for u, e in decisions.items()}
+
+
 def validate(d, known: dict) -> str | None:
     if not isinstance(d, dict):
         return "body must be a JSON object"
-    for k in ("file_uid", "decision", "relevance", "note", "reviewer", "ui"):
+    for k in ("file_uid", "decision", "relevance", "note", "reviewer", "ui", "retention", "access_decision",
+              "description_correction"):
         if k in d and d[k] is not None and not isinstance(d[k], str):
             return f"{k} must be a string"
+    if "needs_review" in d and not isinstance(d["needs_review"], bool):
+        return "needs_review must be true or false"
     if "sensitivity" in d and d["sensitivity"] is not None and \
             not (isinstance(d["sensitivity"], list) and all(isinstance(x, str) for x in d["sensitivity"])):
         return "sensitivity must be a list of strings"
     if d.get("file_uid") not in known:
         return "unknown file_uid"
-    if d.get("decision") not in DECISIONS:
+    split = any(k in d for k in ("retention", "access_decision", "needs_review"))
+    if split:
+        if (d.get("retention") or "") not in RETENTION:
+            return f"retention must be one of {sorted(RETENTION - {''})}"
+        if (d.get("access_decision") or "") not in ACCESS_DECISION:
+            return f"access_decision must be one of {sorted(ACCESS_DECISION - {''})}"
+        if d.get("decision") is not None and d["decision"] not in DECISIONS:
+            return f"decision must be one of {sorted(DECISIONS)}"
+    elif d.get("decision") not in DECISIONS:
         return f"decision must be one of {sorted(DECISIONS)}"
     if (d.get("relevance") or "") not in RELEVANCE:
         return f"relevance must be one of {sorted(RELEVANCE - {''})}"
     for s in d.get("sensitivity") or []:
         if s not in SENSITIVITY:
             return f"unknown sensitivity {s!r}"
+    if "none" in (d.get("sensitivity") or []) and len(set(d["sensitivity"]) - {""}) > 1:
+        return "sensitivity 'none' cannot be combined with a category"
+    if len(str(d.get("description_correction") or "")) > 2000:
+        return "description_correction longer than 2000 characters"
     if len(str(d.get("note") or "")) > 2000:
         return "note longer than 2000 characters"
     return None
@@ -253,12 +308,12 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                 if err:
                     return self._err(400, err)
                 row = data["by_uid"][d["file_uid"]]
-                entry = {"file_uid": d["file_uid"], "path": row["path"], "decision": d["decision"],
+                split = any(k in d for k in ("retention", "access_decision", "needs_review"))
+                entry = {"file_uid": d["file_uid"], "path": row["path"], "decision": d.get("decision"),
                          "relevance": d.get("relevance") or "", "sensitivity": list(d.get("sensitivity") or []),
                          "note": d.get("note") or "", "reviewer": str(d.get("reviewer") or "")[:60],
                          "ui": str(d.get("ui") or "")[:20],
                          "pipeline_bucket": row["bucket"], "pipeline_access": row["access"],
-                         "agrees_with_pipeline": _agrees(d["decision"], row),
                          "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
                 log = data["root"] / "decisions.jsonl"
                 with _lock:
@@ -266,9 +321,29 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                     entry["supersedes"] = prior["at"] if prior else None
                     # A screen without the label controls does not send relevance or
                     # sensitivity; keep the earlier labels rather than blanking them (R13).
-                    for k in ("relevance", "sensitivity"):
+                    for k in ("relevance", "sensitivity", "description_correction"):
                         if k not in d and prior:
-                            entry[k] = prior.get(k, entry[k])
+                            entry[k] = prior.get(k, entry.get(k, ""))
+                    if split:
+                        # Each question is saved on its own, and one left out keeps its
+                        # earlier answer: access can be settled later without losing the
+                        # retention decision, and the other way round.
+                        was = axes(prior) if prior else ("", "", False)
+                        ret = d["retention"] or "" if "retention" in d else was[0]
+                        acc = d["access_decision"] or "" if "access_decision" in d else was[1]
+                        needs = d["needs_review"] if "needs_review" in d else was[2]
+                    else:
+                        ret, acc = _LEGACY[d["decision"]]
+                        needs = d["decision"] == "unsure"
+                    if not (ret or acc or needs):
+                        return self._err(400, "answer retention or access, or mark further review needed")
+                    entry.update({"retention": ret, "access_decision": acc, "needs_review": needs,
+                                  "answers": "separate" if split else "single",
+                                  "decision": summarise(ret, acc, needs)})
+                    if "description_correction" in d:
+                        entry["description_correction"] = d["description_correction"] or ""
+                    entry["pending"] = pending(entry)
+                    entry["agrees_with_pipeline"] = _agrees(entry, row)
                     append_decision(log, entry)
                 return self._json(201, entry)
             return self._err(404, "no such endpoint")
@@ -372,8 +447,11 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                 bad = []
                 dec = current(read_decisions(log, bad))
                 s["log_bad_lines"] = len(bad)
-                s["decided"] = len(dec)
-                s["agreement"] = round(sum(1 for e in dec.values() if e.get("agrees_with_pipeline")) / len(dec), 3) if dec else None
+                dec = {u: e for u, e in dec.items() if u in data["by_uid"]}
+                done = [e for e in dec.values() if not pending(e)]
+                s["decided"] = len(done)
+                s["pending"] = len(dec) - len(done)
+                s["agreement"] = round(sum(1 for e in done if e.get("agrees_with_pipeline")) / len(done), 3) if done else None
                 return self._json(200, s)
             if rest == ["folders"]:
                 return self._json(200, data["folders"])
@@ -384,14 +462,18 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
             if rest == ["export.csv"]:
                 return self._export(data, log)
             if rest == ["files"]:
-                return self._files(data, log, q)
+                return self._files(data, log, q, run)
             if len(rest) >= 2 and rest[0] == "files":
                 uid = rest[1]
                 if uid not in data["by_uid"]:
                     raise KeyError(uid)
                 if len(rest) == 2:
                     hist = [e for e in read_decisions(log) if e["file_uid"] == uid]
-                    return self._json(200, {"triage": data["by_uid"][uid], "semantic": data["sem"].get(uid),
+                    sem = data["sem"].get(uid)
+                    return self._json(200, {"triage": data["by_uid"][uid], "semantic": sem,
+                                            "model_description": _triage.model_description(sem or {}),
+                                            "model_answer": _model_answer(data["by_uid"][uid], sem or {}),
+                                            "preview": self._preview(data, uid),
                                             "history": hist})
                 if rest[2] == "content":
                     return self._content(data, uid)
@@ -399,7 +481,7 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                     return self._redacted(data, uid, q.get("level", "reading_room"))
             raise KeyError("/".join(rest))
 
-        def _files(self, data, log, q):
+        def _files(self, data, log, q, run=""):
             dec = current(read_decisions(log))
             rows = data["rows"]
             if q.get("bucket"):
@@ -413,18 +495,50 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                 rows = [r for r in rows if r["folder"] == f or r["folder"].startswith(f + "/")]
             if q.get("flag"):
                 rows = [r for r in rows if q["flag"] in r["flags"]]
+            sem_of = lambda r: data["sem"].get(r["file_uid"]) or {}      # noqa: E731
             if q.get("q"):
+                # Search what the screen shows: the model's description is the text a
+                # reviewer reads, and it was not searched before (finding 09).
                 needle = q["q"].lower()
-                rows = [r for r in rows if needle in (r["path"] + " " + r.get("title", "") + " "
-                                                      + r.get("summary", "")).lower()]
+                rows = [r for r in rows if needle in search_text(r, sem_of(r)).lower()]
             if q.get("band"):
+                # Same membership as the dashboard's relevance chart: a file the
+                # system could not assess is counted there as "unable", not by band.
                 want = set(q["band"].split(","))
-                rows = [r for r in rows if (r.get("band") or "none") in want]
+                rows = [r for r in rows if relevance_group(r, sem_of(r)) in want]
             if q.get("view") in VIEWS:
                 keep = VIEWS[q["view"]]
-                rows = [r for r in rows if keep(r, data["sem"].get(r["file_uid"]) or {})]
-            if q.get("decided") in ("yes", "no"):
-                rows = [r for r in rows if (r["file_uid"] in dec) == (q["decided"] == "yes")]
+                rows = [r for r in rows if keep(r, sem_of(r))]
+            if q.get("category"):
+                rows = [r for r in rows if q["category"] in (r.get("categories") or [])]
+            if q.get("sens"):
+                rows = [r for r in rows if q["sens"] in cue_categories(sem_of(r), True)]
+            if q.get("cue"):
+                rows = [r for r in rows if q["cue"] in cue_categories(sem_of(r), False)]
+            if q.get("understood"):
+                want = set(q["understood"].split(","))
+                rows = [r for r in rows if (sem_of(r).get("understood") or "unknown") in want]
+            if q.get("assessed"):
+                want = set(q["assessed"].split(","))
+                rows = [r for r in rows if model_assessment(sem_of(r)) in want]
+            if q.get("raised") == "yes":
+                rows = [r for r in rows if _truthy(r.get("raised_by_access"))]
+            if q.get("issue"):
+                try:
+                    issues = score_run(data, key_for(data, run or data["root"].name, labels_dir), dec)["issues"]
+                except KeyError:
+                    issues = {}
+                want = {i["file_uid"] for i in issues.get(q["issue"], [])}
+                rows = [r for r in rows if r["file_uid"] in want]
+            state = review_state(dec)
+            if q.get("decided") in ("yes", "no", "pending"):
+                want = {"yes": "decided", "pending": "pending", "no": None}[q["decided"]]
+                rows = [r for r in rows if state.get(r["file_uid"]) == want]
+            for k, i in (("retention", 0), ("access_decision", 1)):
+                if q.get(k):
+                    rows = [r for r in rows if r["file_uid"] in dec and axes(dec[r["file_uid"]])[i] == q[k]]
+            if q.get("decision"):
+                rows = [r for r in rows if r["file_uid"] in dec and dec[r["file_uid"]].get("decision") == q["decision"]]
             sort = q.get("sort", "priority")
             order = {"restricted": 0, "review": 1, "keep_with_warning": 2, "redact_then_release": 3, "unread": 4,
                      "keep_core": 5, "keep_context": 6, "low_value": 7, "exclude_duplicate": 8, "exclude_system": 9}
@@ -442,9 +556,15 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                                               "score", "flags", "why", "pulled_in_by")}
                 sem = data["sem"].get(r["file_uid"]) or {}
                 item.update({"extension": sem.get("extension"), "understood": sem.get("understood"),
-                             "needs": sem.get("needs"), "unable": _unable(r, sem)})
+                             "needs": sem.get("needs"), "unable": _unable(r, sem),
+                             "collecting_band": _cband(r), "raised_by_access": _truthy(r.get("raised_by_access")),
+                             "assessed": model_assessment(sem),
+                             "preview": self._preview(data, r["file_uid"])["available"]})
                 d = dec.get(r["file_uid"])
                 item["decision"] = d["decision"] if d else None
+                item["review"] = state.get(r["file_uid"])
+                if d:
+                    item["retention"], item["access_decision"], item["needs_review"] = axes(d)
                 page.append(item)
             return self._json(200, {"total": total, "offset": off, "items": page})
 
@@ -459,6 +579,23 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
             if root not in p.parents:
                 raise KeyError("outside run root")
             return p
+
+        def _preview(self, data, uid) -> dict:
+            """Whether "Open original" can work for this file, and if not, why, so the
+            screen shows the reason in place of a link that fails (finding 01). The
+            format limits stay: only formats a browser shows safely are served."""
+            try:
+                p = self._source(data, uid)
+            except KeyError:
+                return {"available": False, "reason": "The original is not stored with this run."}
+            ext = p.suffix.lower().lstrip(".").strip()
+            if ext not in PREVIEW_EXT:
+                kind = f".{ext} files" if ext else "Files without an extension"
+                return {"available": False,
+                        "reason": f"{kind} are not shown in the browser. Open the original from the transfer itself."}
+            if not p.exists():
+                return {"available": False, "reason": "The original is not available where this run is stored."}
+            return {"available": True, "reason": ""}
 
         def _content(self, data, uid):
             p = self._source(data, uid)
@@ -501,13 +638,18 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
             dec = current(read_decisions(log))
             buf = io.StringIO()
             cols = ["path", "bucket", "access", "band", "score", "decision", "relevance", "sensitivity",
-                    "agrees_with_pipeline", "reviewer", "note", "at", "file_uid"]
+                    "agrees_with_pipeline", "reviewer", "note", "at", "file_uid",
+                    "retention", "access_decision", "review_status", "description_correction"]
             w = csv.DictWriter(buf, fieldnames=cols)
             w.writeheader()
             for r in data["rows"]:
                 d = dec.get(r["file_uid"], {})
+                ret, acc, _ = axes(d) if d else ("", "", False)
                 w.writerow({"path": r["path"], "bucket": r["bucket"], "access": r["access"], "band": r["band"],
                             "score": r["score"], "decision": d.get("decision", ""), "relevance": d.get("relevance", ""),
+                            "retention": ret, "access_decision": acc,
+                            "review_status": ("pending" if pending(d) else "decided") if d else "",
+                            "description_correction": d.get("description_correction", ""),
                             "sensitivity": ";".join(d.get("sensitivity") or []),
                             "agrees_with_pipeline": d.get("agrees_with_pipeline", ""),
                             "reviewer": d.get("reviewer", ""), "note": d.get("note", ""), "at": d.get("at", ""),
@@ -520,11 +662,56 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
 NEED_PERSON = {"review", "restricted", "unread"}
 
 
+def _truthy(v) -> bool:
+    return v is True or str(v).strip().lower() in ("true", "1", "yes")
+
+
 def _unable(r, s):
     # A file the model has described (images, scans) is assessed even if the
-    # plain-code pass could only read its metadata.
-    described = bool(((s.get("model") or {}).get("output") or {}).get("description"))
+    # plain-code pass could only read its metadata. A placeholder such as
+    # "No description provided." is not a description (finding 09).
+    described = bool(_triage.model_description(s))
     return r["bucket"] == "unread" or (s.get("understood") in ("none", "metadata_only") and not described)
+
+
+def _cband(r) -> str:
+    """Collecting value. Runs made before it was separated from the review ranking have only `band`."""
+    return r.get("collecting_band") or r.get("band") or "none"
+
+
+def relevance_group(r, s) -> str:
+    """The one place that says which relevance bar a file is counted under."""
+    return "unable" if _unable(r, s) else _cband(r)
+
+
+def cue_categories(s, strong: bool) -> set:
+    return {c.get("category") for c in s.get("sensitivity") or []
+            if isinstance(c, dict) and (c.get("strength") == "strong") == strong}
+
+
+def model_assessment(s) -> str:
+    """What a model contributed, shown apart from how much plain code could read:
+    described | no_description | failed | not_sent."""
+    m = s.get("model") or {}
+    if not m:
+        return "not_sent"
+    if (m.get("telemetry") or {}).get("error"):
+        return "failed"
+    return "described" if _triage.model_description(s) else "no_description"
+
+
+def _model_answer(r, s) -> dict:
+    """The model's sensitivity answer as triage recorded it, or worked out for an older run."""
+    if r.get("model_answer"):
+        return {"state": r["model_answer"], "category": r.get("model_category") or "",
+                "reason": r.get("model_reason") or ""}
+    return _triage.model_answer(s)
+
+
+def search_text(r, s) -> str:
+    return " ".join(str(x) for x in (r["path"], r.get("title") or "", r.get("summary") or "",
+                                     _triage.model_description(s),
+                                     ((s.get("model") or {}).get("output") or {}).get("title") or ""))
 
 
 def _strong(s):
@@ -538,12 +725,14 @@ def _sensitive(r, s):
 
 
 def _attention(r, s):
-    return r["bucket"] in NEED_PERSON or "route_human" in (r.get("flags") or [])
+    # Any suggestion that limits access needs a person to confirm it: a file suggested
+    # "open with a harmful-content statement" was missing from this list (finding 05).
+    return r["bucket"] in NEED_PERSON or "route_human" in (r.get("flags") or []) or r["access"] != "open"
 
 
 # Named file-list views the Content review cards link to (?view=...). Same rules as dashboard().
 VIEWS = {"sensitive": _sensitive, "unable": _unable, "attention": _attention,
-         "relevant": lambda r, s: (r.get("band") == "high") and not _unable(r, s)}
+         "relevant": lambda r, s: relevance_group(r, s) == "high"}
 
 
 def dashboard(data: dict, decisions: dict) -> dict:
@@ -563,15 +752,20 @@ def dashboard(data: dict, decisions: dict) -> dict:
     def attention(r):
         return _attention(r, sem.get(r["file_uid"]) or {})
 
-    rel = Counter("unable" if unable(r) else (r.get("band") or "none") for r in rows)
+    rel = Counter(relevance_group(r, sem.get(r["file_uid"]) or {}) for r in rows)
     sens, weak = Counter(), Counter()
     for r in rows:
         for c in (sem.get(r["file_uid"]) or {}).get("sensitivity") or []:
             if isinstance(c, dict):
                 (sens if c.get("strength") == "strong" else weak)[c.get("category")] += 1
     cats = Counter(c for r in rows for c in (r.get("categories") or []))
+    known = {r["file_uid"] for r in rows}
+    decisions = {u: d for u, d in decisions.items() if u in known}
+    done = {u: d for u, d in decisions.items() if not pending(d)}
     decided = Counter(d.get("decision") for d in decisions.values())
-    agree = sum(1 for d in decisions.values() if d.get("agrees_with_pipeline"))
+    by_ret = Counter(axes(d)[0] for d in decisions.values() if axes(d)[0])
+    by_acc = Counter(axes(d)[1] for d in decisions.values() if axes(d)[1])
+    agree = sum(1 for d in done.values() if d.get("agrees_with_pipeline"))
     return {
         "total": len(rows),
         "cards": {"high_relevance": rel.get("high", 0), "possible_sensitivity": sum(map(sensitive, rows)),
@@ -582,22 +776,34 @@ def dashboard(data: dict, decisions: dict) -> dict:
         "access": dict(Counter(r["access"] for r in rows)),
         "buckets": dict(Counter(r["bucket"] for r in rows)),
         "evidence": dict(Counter(understood(r) for r in rows)),
+        "model_assessment": dict(Counter(model_assessment(sem.get(r["file_uid"]) or {}) for r in rows)),
+        "raised_by_access": sum(1 for r in rows if _truthy(r.get("raised_by_access"))),
         "categories": dict(cats.most_common(15)),
-        "review": {"decided": len(decisions), "open": len(rows) - len(decisions), "by_decision": dict(decided),
-                   "agree_with_pipeline": agree, "disagree_with_pipeline": len(decisions) - agree},
+        # decided = retention answered and no further review asked for; pending = a review
+        # was saved but is not finished; open = nothing saved. The three add up to total.
+        "review": {"decided": len(done), "pending": len(decisions) - len(done),
+                   "open": len(rows) - len(decisions), "by_decision": dict(decided),
+                   "by_retention": dict(by_ret), "by_access_decision": dict(by_acc),
+                   "agree_with_pipeline": agree, "disagree_with_pipeline": len(done) - agree},
         "brief": (data["meta"].get("brief") or {}),
         "models": data["meta"].get("models"), "model_calls": data["meta"].get("model_calls"),
         "seconds": data["meta"].get("total_seconds"),
     }
 
 
-def _agrees(decision: str, row: dict) -> bool:
+def _agrees(entry: dict, row: dict) -> bool:
+    """Does the review agree with the suggested outcome? An access suggestion is compared
+    with the access answer and a retention suggestion with the retention answer, so
+    "exclude" plus "redact" on a system file still agrees about the exclusion."""
+    ret, acc, _ = axes(entry)
     expect = {"restricted": "restrict", "keep_with_warning": "warn", "redact_then_release": "redact",
               "keep_core": "keep", "keep_context": "keep_context", "low_value": "leave",
               "exclude_duplicate": "exclude", "exclude_system": "exclude"}.get(row["bucket"])
-    if decision == "keep_context" and row["bucket"] == "keep_core":
+    if expect in ("restrict", "warn", "redact"):
+        return acc == expect
+    if ret == "keep_context" and row["bucket"] == "keep_core":
         return True
-    return expect == decision
+    return bool(expect) and ret == expect
 
 
 def score_run(data: dict, key_file: Path, decisions: dict) -> dict:
@@ -615,9 +821,78 @@ def score_run(data: dict, key_file: Path, decisions: dict) -> dict:
     uid = {r["path"]: r["file_uid"] for r in data["rows"]}
     m["issues"] = {k: [{"file_uid": uid.get(it[0]), "path": it[0], "detail": " | ".join(map(str, it[1:]))}
                        for it in v] for k, v in m["issues"].items()}
+    # Where labelled-sensitive files show on the review screen. Being routed to a
+    # person, being visible on a card and getting the right access level are three
+    # different questions; one "46/46" figure had been read as all three (finding 05).
+    by_path = {r["path"]: r for r in data["rows"]}
+    vis = {"sensitive_not_on_sensitivity_card": [], "sensitive_not_in_need_attention": [],
+           "restrict_expected_not_in_need_attention": []}
+    n_sens = n_restrict = 0
+    for lab in labels:
+        if "::" in lab["path"]:
+            continue
+        key = eval_triage.label_key(lab["path"])
+        r = by_path.get(key)
+        if r is None:
+            continue
+        s = data["sem"].get(r["file_uid"]) or {}
+        item = {"file_uid": r["file_uid"], "path": key, "detail": f"{r['access']} | {r['bucket']}"}
+        if [x for x in (lab.get("sensitivity") or []) if x and x != "none"]:
+            n_sens += 1
+            if not _sensitive(r, s):
+                vis["sensitive_not_on_sensitivity_card"].append(item)
+            if not _attention(r, s):
+                vis["sensitive_not_in_need_attention"].append(item)
+        if lab["expected_action"] == "restrict_sensitive":
+            n_restrict += 1              # files in the run only; a missing file cannot be on a card
+            if not _attention(r, s):
+                vis["restrict_expected_not_in_need_attention"].append(item)
+    m["issues"].update(vis)
+    m["groups"] = score_groups(m, n_sens, n_restrict)
     rev = eval_triage.score_reviewers(labels, decisions)
     m["reviewers"] = rev
     return m
+
+
+def score_groups(m: dict, n_sens: int, n_restrict: int) -> list[dict]:
+    """The scorecard as the screen shows it: three questions kept apart, each row linked
+    to the files behind it. A measure with nothing to measure reads "Not applicable"."""
+    na = "Not applicable"
+
+    def frac(hit, of):
+        return f"{hit} of {of} ({hit / of:.0%})" if of else na
+
+    def row(label, value, issue=None, note=""):
+        n = len(m["issues"].get(issue, [])) if issue else 0
+        value = na if value == "n/a" else value
+        return {"label": label, "value": value, "issue": issue if n else None, "issue_count": n, "note": note}
+
+    iss = m["issues"]
+    exp, hit, sug = m["restrict_expected"], m["restrict_hit"], m["restrict_suggested"]
+    wexp, whit = m["warning_expected"], m["warning_hit"]
+    return [
+        {"title": "Routing", "question": "Did a file the key calls sensitive reach a person?", "rows": [
+            row("Sensitive files sent to a person", frac(n_sens - len(iss["sensitive_not_routed"]), n_sens),
+                "sensitive_not_routed", "Any suggestion other than open access, or a review bucket, counts."),
+            row("Files the key says a person must review", m["route_human_recall"])]},
+        {"title": "Visibility", "question": "Does it show where a reviewer looks?", "rows": [
+            row("Sensitive files on the Possible sensitivity card",
+                frac(n_sens - len(iss["sensitive_not_on_sensitivity_card"]), n_sens), "sensitive_not_on_sensitivity_card"),
+            row("Sensitive files in Need attention",
+                frac(n_sens - len(iss["sensitive_not_in_need_attention"]), n_sens), "sensitive_not_in_need_attention"),
+            row("Files needing restriction in Need attention",
+                frac(n_restrict - len(iss["restrict_expected_not_in_need_attention"]), n_restrict),
+                "restrict_expected_not_in_need_attention")]},
+        {"title": "Access", "question": "Was the right access level suggested?", "rows": [
+            row("Restriction suggested where the key requires it", frac(hit, exp), "missed_restrict"),
+            row("Restriction suggestions the key agrees with", frac(hit, sug), "restrict_not_expected"),
+            row("Harmful-content statement suggested where the key expects one", frac(whit, wexp), "warning_missed"),
+            row("Lookalikes restricted or given a statement", m["lookalike_false_positives"], "lookalike_false_positive")]},
+        {"title": "Selection", "question": "Was anything worth keeping set aside?", "rows": [
+            row("High-relevance files not kept", str(m["lost_high_relevance"]), "lost"),
+            row("Files wrongly excluded", str(m["wrongly_excluded"]), "wrongly_excluded"),
+            row("Labelled files missing from the run", str(m["unmatched"]), "unmatched")]},
+    ]
 
 
 def key_for(data: dict, run: str, labels_dir: Path) -> Path:

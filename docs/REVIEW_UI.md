@@ -39,6 +39,34 @@ panel in `features.json` has a renderer.
 relevance and sensitivity. That file is the answer key for Gemma vs Qwen (or any model) comparisons.
 A changed mind is a second log entry, never an overwrite.
 
+## API additions (2026-12-17 demo review)
+
+**List filters** on `GET /api/runs/<run>/files`, in addition to `bucket`, `access`, `folder`, `flag`, `q`, `view`:
+`band` (high, mid, low, none, unable; the same grouping as the dashboard), `category`, `sens` (strong cue
+category), `cue` (weak cue category), `understood`, `assessed` (described, no_description, failed, not_sent),
+`raised=yes`, `issue` (a scorecard issue name), `decided` (yes, no, pending), `retention`, `access_decision`,
+`decision`. `q` also searches the model's title and description.
+
+**List items** add `collecting_band`, `raised_by_access`, `assessed`, `preview`, `review` (decided, pending or
+null), `retention`, `access_decision`, `needs_review`. `access` may be `unresolved`.
+
+**File detail** adds `preview` (`available`, `reason`), `model_description` (empty for a placeholder) and
+`model_answer` (`state`, `category`, `reason`).
+
+**Decisions.** `POST /api/runs/<run>/decisions` accepts the older single `decision`, or the two questions
+separately: `retention` (keep, keep_context, leave, exclude), `access_decision` (open, restrict, warn, redact),
+`needs_review` (true or false) and `description_correction`. A question left out keeps its earlier answer.
+`decision` is still written as a one-word summary. A review is pending when further review is asked for or
+retention is unanswered. `sensitivity` may not combine `none` with a category; an empty list means unanswered.
+The queue and workbench screens keep sending the single `decision` and work as before.
+
+**Dashboard** `review` reports `decided`, `pending` and `open` (they add up to the total), plus
+`by_retention` and `by_access_decision`. `export.csv` gains `retention`, `access_decision`, `review_status`
+and `description_correction` as its last columns.
+
+**Score** adds `groups` (Routing, Visibility, Access, Selection). Rates with nothing to measure are `null`
+and shown as "Not applicable".
+
 ## Matching Gauri's Figma
 
 The queue's layout is a placeholder until her Figma frames are in. Restyling touches `queue.html`

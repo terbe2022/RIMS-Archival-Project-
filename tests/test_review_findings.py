@@ -437,7 +437,7 @@ def test_model_output_coerced_to_schema_types():
 
 
 @pytest.mark.parametrize("cat,bucket,access", [
-    ("History", "review", "open"),                        # off-list label: a person decides
+    ("History", "review", "unresolved"),                  # off-list label: access is unresolved, a person decides
     ("graphic violence", "keep_with_warning", "warn"),    # on-list, loosely written; policy = warn
     ("none", "review", "open"),                           # model read it, nothing matched: a person decides
 ])

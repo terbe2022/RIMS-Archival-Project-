@@ -31,11 +31,15 @@ On the server, reach it from a laptop with `ssh -L 8911:127.0.0.1:8911 uiuc`.
    source**: a named folder from `config/sources.json`, optionally a sub-folder inside it. The browser never
    sends a server path. A mounted share or a Box Drive sync folder on the server is just another source.
 3. **Run.** One job at a time, the unmodified pipeline in a subprocess. Stages stream to the Processing page.
-4. **Content review.** Cards and charts from `GET /api/runs/<run>/dashboard`; every bar opens the files behind it.
-   Possible sensitivity counts strong evidence, personal identifiers or non-open access; weak one-word cues are
-   listed separately.
-5. **File review.** Assessment, evidence, sensitivity and intake restrictions side by side; the decision is
-   appended to `decisions.jsonl` with reviewer and time (never overwritten).
+4. **Content review.** Cards and charts from `GET /api/runs/<run>/dashboard`; every bar opens the files behind it,
+   using the same rule for the count and the list. Possible sensitivity counts strong evidence, personal
+   identifiers or non-open access; weak one-word cues are listed separately. Need attention includes every file
+   whose suggested access is not open. Relevance shows collecting value; a file moved up the review order by an
+   access instruction is marked separately.
+5. **File review.** Assessment, evidence, sensitivity and intake restrictions side by side. A review answers
+   retention and access separately and may leave either for later; "Further review needed" keeps it pending.
+   Each save is appended to `decisions.jsonl` with reviewer and time (never overwritten). Suggested access can
+   be `unresolved` when a model's answer could not be applied; a person settles it.
 6. **Export.** `GET /api/runs/<run>/bundle.zip`: triage list with the latest human decision per file, report,
    ranked list, folders, personal-identifier locations, redacted copies, decision history, intake and brief.
    Each download is logged as a completed export.
@@ -74,13 +78,27 @@ Rules that follow from the data agreements:
 ### Rebuild the web demo
 
 ```bash
+scripts/rebuild_demo_runs.sh        # the four test runs, then the site
+```
+
+The script re-runs the four test collections with `--received 2026-12-16` so file identifiers match the
+published demo, reuses the stored model answers for 004 (no model is called) and then runs
+`scripts/build_static_demo.py`. To build from runs you already have:
+
+```bash
 python scripts/build_static_demo.py --out site \
   --run "synthetic-desktop-001=runs/demo/acc001" --run "synthetic-office-002=runs/demo/acc002" \
   --run "synthetic-curatorial-003=runs/demo/acc003" --run "public-domain-images-004=runs/demo/pd004_qwen4_full"
 ```
 
 The builder refuses any run whose files are not under `validation/synthetic-accessions/`, because the
-original files are copied into the site for preview. Publish `site/` to the `gh-pages` branch.
+original files are copied into the site for preview. It pages through each file list until every file is
+accounted for, copies an original only when a preview is available, and fails if the bundle or any JSON
+holds a machine path. Publish `site/` as `docs/workbench-demo/`.
+
+In the web demo, reviews are kept in the browser. Export offers the reviewer's own CSV and JSON history,
+built in the browser; the prebuilt ZIP is the original run with no review decisions. See
+`docs/reviews/2026-12-17_demo_review_response.md`.
 
 ### Desktop app
 
