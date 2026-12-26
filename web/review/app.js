@@ -19,8 +19,9 @@ const fileUrl = (run, uid, rest = "") => `/api/runs/${encodeURIComponent(run)}/f
 const IMG = ["jpg", "jpeg", "png", "gif", "webp", "bmp"];
 // Access as the screens word it. "unresolved" means the model's evidence could not be
 // applied by policy: it is a warning for a person, never the same as open.
-export const accessLabel = (a) => (a === "unresolved" ? "unresolved, a person must decide" : a);
-export const accessTag = (a) => tag("access: " + accessLabel(a), a === "unresolved" ? "warn" : "");
+export const accessLabel = (a) => (a === "unresolved" ? "unresolved, a person must decide"
+  : a === "not_assessed" ? "not assessed, content not read" : a);
+export const accessTag = (a) => tag("access: " + accessLabel(a), a === "unresolved" || a === "not_assessed" ? "warn" : "");
 // "unsure" asks for more review, so it is pending, not a finished decision.
 export const reviewLabel = (x) => !x.decision ? "" : (x.review === "pending" || x.pending || (x.review == null && x.pending == null && x.decision === "unsure"))
   ? `pending (${x.decision})` : x.decision;
@@ -102,8 +103,10 @@ export const PANELS = {
     const open = f.triage.access === "unresolved" || (f.triage.flags || []).includes("access_unresolved");
     const unresolved = open ? `<p class="status warn" data-testid="sensitivity-unresolved">Unresolved model evidence: access review required.
       ${a.category ? `The model reported “${esc(a.category)}”${a.reason ? `: ${esc(a.reason)}` : ""}.` : "The model left the sensitivity question unanswered."}</p>` : "";
-    if (!cues.length) return unresolved || `<p class="muted" data-testid="sensitivity-none">No sensitivity cues.</p>`;
-    return unresolved + `<table data-testid="sensitivity">${cues.map((c) => `<tr><td>${tag(c.category)}</td><td>${esc(c.strength)}</td>
+    const unread = f.triage.access === "not_assessed" ? `<p class="status warn" data-testid="sensitivity-not-assessed">Not assessed: the content
+      was not read, so no access level is suggested. This is not a finding of no concern.</p>` : "";
+    if (!cues.length) return unresolved || unread || `<p class="muted" data-testid="sensitivity-none">No sensitivity cues.</p>`;
+    return unresolved + unread + `<table data-testid="sensitivity">${cues.map((c) => `<tr><td>${tag(c.category)}</td><td>${esc(c.strength)}</td>
       <td>${esc((c.cues || []).join(", "))}</td><td class="muted">${esc(c.evidence)}</td></tr>`).join("")}</table>`;
   },
   model_output(f) {

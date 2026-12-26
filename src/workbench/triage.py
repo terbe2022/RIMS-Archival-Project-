@@ -4,7 +4,7 @@ triage.py — from the semantic layer and a brief to buckets a person can act on
 Two separate questions, answered separately and then combined:
 
     relevance   does this file matter for the brief?    high | mid | low
-    access      can it be opened as-is?                 open | warn | redact | restricted | unresolved
+    access      can it be opened as-is?                 open | warn | redact | restricted | unresolved | not_assessed
 
 Relevance is recorded twice. `band` and `score` are the review order, which an
 access instruction in the brief can raise. `collecting_band` and
@@ -15,6 +15,10 @@ Access is `unresolved` when a model's sensitivity answer could not be applied
 (a label outside the list, an answer marked uncertain, or no answer) and plain
 code found nothing stricter. Such a file goes to `review` with the flags
 `access_unresolved` and `route_human`; see `model_answer` for the seven states.
+
+Access is `not_assessed` when the file's content was never read (an image, a scan, an
+unsupported or unreadable format) and nothing else set a level: no level is claimed,
+and the file must not read as open.
 
 and one primary bucket per file:
 
@@ -211,6 +215,53 @@ def access_for(rec: dict, policy: dict) -> tuple[str, list[str]]:
     return {"restrict": "restricted"}.get(level, level), why
 
 
+# Least to most restrictive. `not_assessed` and `unresolved` are not levels a
+# policy chose: they say no level can be claimed yet.
+ACCESS_RANK = {"open": 0, "not_assessed": 1, "unresolved": 2, "redact": 3, "warn": 4, "restricted": 5}
+
+
+def content_unread(rec: dict) -> bool:
+    """True when nothing has read the file's content: no text was extracted and no model described it."""
+    return rec.get("understood") in ("metadata_only", "none") and not _model_read(rec) \
+        and not rec.get("structural_exclusion") and rec.get("handler") != "system"
+
+
+def _access_by_content(records: list[dict], policy: dict) -> dict:
+    """Access per file, with two corrections to the per-file answer.
+
+    not_assessed  "Open" is a finding. A photograph, a scanned PDF or a recording
+                  that no step has read was reported as access=open because its
+                  name carried no cue, and a kept one went straight to keep_core
+                  without a person or a model seeing it. With no evidence either
+                  way the level is not claimed. The bucket is unchanged.
+    same content  Exact copies hold the same bytes, so they get the same access.
+                  A copy saved as scan0007.jpg or "(copy).csv" lost the cue its
+                  twin's name or folder carried, and read as open.
+    """
+    out = {}
+    for rec in records:
+        level, why = access_for(rec, policy)
+        if level == "open" and content_unread(rec):
+            need = rec.get("needs") if rec.get("needs") in ("vision", "ocr", "asr", "expand") else "a person"
+            level = "not_assessed"
+            why = why + [f"content not read (needs {need}); the name and folder show no concern, "
+                         "which is not evidence that there is none"]
+        out[rec["file_uid"]] = (level, why)
+    path = {r["file_uid"]: r["path"] for r in records}
+    groups = defaultdict(list)
+    for rec in records:
+        if rec.get("duplicate_of") and not rec.get("near_duplicate_of") and rec["duplicate_of"] in out:
+            groups[rec["duplicate_of"]].append(rec["file_uid"])
+    for keeper, copies in groups.items():
+        members = [keeper] + copies
+        top = max(members, key=lambda u: ACCESS_RANK.get(out[u][0], 5))
+        level, why = out[top]
+        for u in members:
+            if ACCESS_RANK.get(out[u][0], 5) < ACCESS_RANK.get(level, 5):
+                out[u] = (level, [f"same content as {path[top]}: {w}" for w in why])
+    return out
+
+
 LANE_WORDS = {
     "image": "image photograph picture", "email": "email correspondence message letter",
     "av": "audio recording interview", "tabular": "spreadsheet table data records",
@@ -366,6 +417,7 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
     sys_excluded = {r["file_uid"] for r in records
                     if (r["structural_exclusion"] and r["structural_exclusion"] != "near_duplicate_image")
                     or r["handler"] == "system"}
+    access_by = _access_by_content(records, policy)
     results = []
     for row in rows:
         rec = by_uid[row["file_uid"]]
@@ -381,7 +433,7 @@ def assign(rows: list[dict], records: list[dict], brief: Brief, scores: dict,
              "relevance_why": (sc.get("s02_rationale") or "").split("] ", 1)[-1],
              "access": "open", "access_why": [], "bucket": None, "why": "", "pulled_in_by": None,
              "flags": []}
-        access, awhy = access_for(rec, policy)
+        access, awhy = access_by[row["file_uid"]]
         t["access"], t["access_why"] = access, awhy
         ans = model_answer(rec)
         t["model_answer"], t["model_category"], t["model_reason"] = ans["state"], ans["category"], ans["reason"]

@@ -167,7 +167,7 @@
       "re:\\b\\d{1,2}[a-z]{2}\\d{1,4}\\b",
       "decimallatitude",
       "decimallongitude",
-      "re:\\blat(?:itude)?\\s*[,:\\t]\\s*-?\\d{1,2}\\.\\d{3,}",
+      "re:\\blat(?:itude)?[\"']?\\s*[,:=\\t]\\s*[\"']?-?\\d{1,2}\\.\\d{3,}",
       "re:-?\\d{1,2}\\.\\d{4,}\\s*,\\s*-?\\d{1,3}\\.\\d{4,}",
       "<trkpt",
       "<wpt"

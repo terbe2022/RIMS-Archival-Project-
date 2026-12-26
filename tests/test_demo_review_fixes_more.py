@@ -102,7 +102,7 @@ def test_reason_failure_and_model_free_files():
     bad["model"]["telemetry"]["error"] = "HTTP 500"
     assert triage.model_answer(bad) == {"state": "failed", "category": "", "reason": ""}
     t = assign([bad])[P]
-    assert t["access"] == "open" and t["model_answer"] == "failed" and "model: " not in "; ".join(t["access_why"])
+    assert t["access"] == "not_assessed" and t["model_answer"] == "failed" and "model: " not in "; ".join(t["access_why"])
     assert rs.model_assessment(bad) == "failed"
     empty = rec("a.jpg", model={"output": {}, "telemetry": {"error": None}})
     assert triage.model_answer(empty)["state"] == "failed"
