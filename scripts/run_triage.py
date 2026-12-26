@@ -158,7 +158,7 @@ def main() -> int:
                 n += 1
         scores = triage.score(rows, records, b, use_embeddings=args.embeddings)
         results = triage.assign(rows, records, b, scores, text_by_uid)
-        enrich_report = {"called": 0, "reused": n, "reason": f"model outputs reused from {args.reuse_model_outputs}"}
+        enrich_report = {"called": 0, "reused": n, "reason": f"model outputs reused from an earlier run ({Path(args.reuse_model_outputs).name}); no model was called"}
     elif not mdl.offline:
         s = time.perf_counter()
         rows_by = {r["file_uid"]: r for r in rows}

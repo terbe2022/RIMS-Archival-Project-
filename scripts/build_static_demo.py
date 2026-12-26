@@ -137,16 +137,34 @@ def clean_bundle(body: bytes, scrub: Scrubber, root_name: str) -> bytes:
     return out.getvalue()
 
 
+# Run-level files describe the run, not a collection's content, so any absolute path in
+# them is a machine path, whichever machine it came from (a reused-output note carried one).
+_RUN_LEVEL = {"run.json", "summary.json", "dashboard.json", "runs.json", "job.json", "REPORT.md"}
+_ABS_PATH = re.compile(r"(?<![\w.])(?:[A-Za-z]:\\\\?[\w.-]|/(?:home|tmp|Users|var|mnt|root|opt|srv)/[\w.-])")
+
+
+def _abs_paths(name: str, body: bytes) -> list[str]:
+    if Path(name).name not in _RUN_LEVEL:
+        return []
+    try:
+        t = body.decode("utf-8")
+    except UnicodeDecodeError:
+        return []
+    return sorted({m.group(0) + "…" for m in _ABS_PATH.finditer(t)})
+
+
 def verify(api: Path, scrub: Scrubber) -> None:
     """Fail the build if a machine path reached the site."""
     bad = []
     for f in sorted(api.rglob("*")):
         if f.suffix == ".json":
-            bad += [f"{f.relative_to(api)}: {x}" for x in scrub.leaks(f.read_bytes())]
+            body = f.read_bytes()
+            bad += [f"{f.relative_to(api)}: {x}" for x in scrub.leaks(body) + _abs_paths(f.name, body)]
         elif f.suffix == ".zip":
             with zipfile.ZipFile(f) as z:
                 for n in z.namelist():
-                    bad += [f"{f.relative_to(api)}!{n}: {x}" for x in scrub.leaks(z.read(n))]
+                    body = z.read(n)
+                    bad += [f"{f.relative_to(api)}!{n}: {x}" for x in scrub.leaks(body) + _abs_paths(n, body)]
     if bad:
         raise SystemExit("machine paths left in the site:\n  " + "\n  ".join(bad[:20]))
 
