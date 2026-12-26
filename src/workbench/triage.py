@@ -168,6 +168,30 @@ def model_answer(rec: dict) -> dict:
 
 
 UNRESOLVED = ("uncertain", "unrecognised", "no_answer")
+
+# Words that name one category on the list. A model that answers "Nazi imagery" or
+# "minstrel poster" has identified the content and only missed the spelling of the
+# label; on the image test set five such answers lost the harmful-content statement
+# the policy gives that content. The words describe the content the category is
+# defined by, never a file or a collection.
+CATEGORY_WORDS = {
+    "hate_symbol": {"hate", "nazi", "swastika", "klan", "kkk"},
+    "racialized_content": {"racialized", "racialised", "racial", "racist", "minstrel", "blackface", "caricature"},
+    "graphic_violence": {"violence", "violent", "gore", "atrocity"},
+    "nudity": {"nudity", "nude"},
+    "medical": {"medical", "clinical"},
+    "human_remains": {"remains", "corpse"},
+    "indigenous_cultural": {"indigenous"},
+}
+
+
+def category_alias(label: str) -> str:
+    """The one list category an off-list label names, or "" (none, or more than one)."""
+    words = {w[:-1] if len(w) > 4 and w.endswith("s") and not w.endswith("ss") else w
+             for w in re.findall(r"[a-z]+", label.lower())}
+    words |= {w + "s" for w in words}          # "remains" survives the plural strip
+    hits = [c for c, vocab in CATEGORY_WORDS.items() if vocab & words]
+    return hits[0] if len(hits) == 1 else ""
 _NONE_SPELLINGS = {"none_identified", "none_detected", "none_found", "no_concern", "no_concerns",
                    "not_sensitive", "not_applicable", "n/a", "na", "no"}
 
@@ -205,9 +229,21 @@ def access_for(rec: dict, policy: dict) -> tuple[str, list[str]]:
         note = {"uncertain": f"{mcat} (marked uncertain by the model)",
                 "unrecognised": f"{mcat} (not a category on the list)",
                 "no_answer": "sensitivity question left unanswered"}[ans["state"]]
-        why.append(f"model: {note} → access review required")
-        if level == "open":
-            level = "unresolved"
+        # An off-list label that names exactly one list category earns that category's
+        # harmful-content statement, and nothing else: restricting or opening a file on
+        # a guessed label stays with a person (2026-12-15), so a label read as a
+        # restricted or an open category leaves access unresolved as before. The label
+        # is still recorded as off-list and the file still goes to a person.
+        alias = category_alias(mcat) if ans["state"] == "unrecognised" else ""
+        act = policy.get(alias, "restrict") if alias else "open"
+        if act == "warn":
+            if rank.get(act, 3) > rank[level]:
+                level = act
+            why.append(f"model: {mcat} (not a category on the list; read as {alias}) → {act}")
+        else:
+            why.append(f"model: {note} → access review required")
+            if level == "open":
+                level = "unresolved"
     return {"restrict": "restricted"}.get(level, level), why
 
 

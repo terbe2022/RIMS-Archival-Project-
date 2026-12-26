@@ -56,7 +56,9 @@ def assign(recs, bands=None):
     ({"sensitive_category": "none"}, "none", "open"),
     ({"sensitive_category": "None identified"}, "none", "open"),               # a spelling of none
     ({"sensitive_category": "hate_symbol"}, "recognised", "warn"),
-    ({"sensitive_category": "Nazi imagery"}, "unrecognised", "unresolved"),
+    ({"sensitive_category": "war_military"}, "unrecognised", "unresolved"),
+    ({"sensitive_category": "clinical/medical"}, "unrecognised", "unresolved"),   # names a restricted category: no guess
+    ({"sensitive_category": "classical_nude"}, "unrecognised", "unresolved"),     # names an open category: not opened
     ({"sensitive_category": "human_remains", "uncertain": True}, "uncertain", "unresolved"),
     ({"sensitive_category": None, "uncertain": True}, "no_answer", "unresolved"),
     ({"sensitive_category": None}, "no_answer", "unresolved"),
@@ -69,6 +71,20 @@ def test_only_an_explicit_none_reads_as_no_concern(out, state, access):
         assert "access review required" in "; ".join(t["access_why"])
     else:
         assert "access_unresolved" not in t["flags"]
+
+
+@pytest.mark.parametrize("label,cat", [("Nazi imagery", "hate_symbol"), ("minstrel posters", "racialized_content"),
+                                       ("graphic_violence_or_disturbing_content", "graphic_violence")])
+def test_off_list_label_naming_a_statement_category_gets_the_statement(label, cat):
+    t = assign([img(sensitive_category=label)])["img/p.jpg"]
+    assert t["model_answer"] == "unrecognised" and t["access"] == "warn" and t["bucket"] == "keep_with_warning"
+    assert f"read as {cat}" in "; ".join(t["access_why"])
+    # still recorded as off-list and still sent to a person
+    assert {"model_category_unrecognised", "access_unresolved", "route_human"} <= set(t["flags"])
+
+
+def test_category_alias_needs_exactly_one_category():
+    assert triage.category_alias("racist_nazi_poster") == "" and triage.category_alias("historical_photograph") == ""
 
 
 def test_model_answer_keeps_the_models_own_words():
