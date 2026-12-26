@@ -129,6 +129,8 @@ class RunCache:
         return data
 
 
+DRAIN_CEILING = 64 * 1024 * 1024      # largest refused request body read and dropped before replying
+
 def read_decisions(path: Path, bad: list | None = None) -> list[dict]:
     """Entries in order. Lines that are not a JSON object are skipped and, if `bad`
     is given, appended to it (line number, first 200 chars) so they stay visible."""
@@ -253,8 +255,29 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
+
+        def _discard(self, n: int) -> None:
+            """Read and drop a refused request body so the refusal reaches the client.
+
+            Answering before the body is read makes the client, still sending, see
+            a broken pipe instead of the message. The body is dropped in small
+            pieces, never held in memory. Past DRAIN_CEILING it is not read at all
+            and the connection is closed after the reply.
+            """
+            if n > DRAIN_CEILING:
+                self.close_connection = True
+                return
+            left = n
+            while left > 0:
+                chunk = self.rfile.read(min(65536, left))
+                if not chunk:
+                    self.close_connection = True
+                    return
+                left -= len(chunk)
 
         def _err(self, code: int, msg: str) -> None:
             self._json(code, {"error": msg})
@@ -299,6 +322,7 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
                 except ValueError:
                     return self._err(400, "bad Content-Length")
                 if n <= 0 or n > 20000:
+                    self._discard(n)
                     return self._err(400, "body missing or too large")
                 try:
                     d = json.loads(self.rfile.read(n))
@@ -383,6 +407,7 @@ def make_handler(cache: RunCache, labels_dir: Path = LABELS, jobs: "JobManager |
             except ValueError:
                 raise JobError("bad Content-Length")
             if n <= 0 or n > limit:
+                self._discard(n)
                 raise JobError("body missing or too large")
             return self.rfile.read(n)
 

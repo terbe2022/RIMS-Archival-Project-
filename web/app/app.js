@@ -182,7 +182,7 @@ async function viewNew(main, [draftId]) {
   <div style="display:flex;justify-content:space-between;align-items:center"><h2>Create a new intake</h2><span class="chip">Draft · not submitted</span></div>
   <div class="grid2"><div>
     <form id="form" onsubmit="return false">
-      <div class="card"><label class="f" for="f_purpose">What is this run for?</label>
+      <div class="card"><label class="f" for="purpose">What is this run for?</label>
         <div class="hint">The same pipeline serves other university work; the purpose changes what it looks for.</div>
         <select id="purpose">${PURPOSES.map(([k, l]) => `<option value="${k}" ${d.purpose === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
       ${FIELDS.map(([title, fs], i) => `<div class="card"><div class="section-title">${esc(title)}${i === 0 ? '<span class="req">Required fields need an answer or an explicit Unknown.</span>' : ""}</div>
@@ -544,7 +544,7 @@ async function viewFiles(main, [run, query = ""]) {
   const q = new URLSearchParams({...state, limit: size, offset: page * size});
   q.delete("page");
   const res = await api(`/api/runs/${runPath(run)}/files?${q}`);
-  S.list = {run, items: res.items, query};
+  S.list = {run, items: res.items, query, total: res.total, page, size};
   const set = (k, v) => { const p = new URLSearchParams(query); v ? p.set(k, v) : p.delete(k); p.delete("page"); location.hash = `#/files/${enc(run)}/${enc(p.toString())}`; };
   const desc = Object.entries(state).filter(([k]) => k !== "page").map(([k, v]) => `${FILTER_LABEL[k] || k}: ${filterValue(k, v)}`).join(" · ");
   main.innerHTML = `<div class="steps"><div>Intake</div><div>Processing</div><div class="on">Content review</div><div>Export review results</div></div>
@@ -648,22 +648,42 @@ document.addEventListener("keydown", e => {
   else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
 });
 
+// Open the file at a position in the whole filtered selection, changing list page when the
+// file is on another one. The address is updated in place so the panel stays open.
+async function openAt(pos) {
+  if (!S.list) return false;
+  const {run, query, size, total, page} = S.list;
+  if (pos < 0 || pos >= total) return false;
+  const p = Math.floor(pos / size);
+  if (p !== page) {
+    const sp = new URLSearchParams(query);
+    p ? sp.set("page", p) : sp.delete("page");
+    const nq = sp.toString();
+    history.replaceState(null, "", `#/files/${enc(run)}/${enc(nq)}`);
+    await viewFiles($("#main"), [run, nq]);
+  }
+  await openFile(pos - S.list.page * S.list.size);
+  return true;
+}
+
 async function openFile(i) {
   clearTimeout(S.advance); S.advance = null;
   if (!S.list) return;
   const {run, items} = S.list, it = items[i];
+  const size = S.list.size || 25, abs = (S.list.page || 0) * size + i;
+  const total = S.list.total == null ? items.length : S.list.total;
   if (!it) return;
   const dr = $("#drawer");
   if (!drawerOpen()) { S.opener = document.activeElement; S.openerUid = it.file_uid; }
   S.open = {uid: it.file_uid, index: i};
   const base = `${apiRoot()}/runs/${runPath(run)}/files/${enc(it.file_uid)}`;
-  const head = `<div class="dh"><span class="muted">FILE REVIEW · ${i + 1} OF ${items.length}</span>
-      <span><button class="btn small" id="dprev" ${i ? "" : "disabled"}>Previous</button> <button class="btn small" id="dnext" ${i < items.length - 1 ? "" : "disabled"}>Next</button>
+  const head = `<div class="dh"><span class="muted">FILE REVIEW · ${abs + 1} OF ${total}</span>
+      <span><button class="btn small" id="dprev" ${abs ? "" : "disabled"}>Previous</button> <button class="btn small" id="dnext" ${abs < total - 1 ? "" : "disabled"}>Next</button>
       <button class="btn small" id="dclose">Close</button></span></div>`;
   const bindHead = () => {
     $("#dclose").onclick = () => closeDrawer();
-    $("#dprev").onclick = () => openFile(i - 1);
-    $("#dnext").onclick = () => openFile(i + 1);
+    $("#dprev").onclick = () => openAt(abs - 1);
+    $("#dnext").onclick = () => openAt(abs + 1);
     const h = $("#drawer-title"); if (h && h.focus) h.focus({preventScroll: true});
     dr.scrollTop = 0;
   };
@@ -799,17 +819,31 @@ async function openFile(i) {
       if (st) st.innerHTML = entry.pending ? `<span class="chip warn">Review pending · ${esc(reviewText(entry))}</span>`
         : `<span class="chip ok">Review finished · ${esc(reviewText(entry))}</span>`;
       // Redraw the list with its filter, so a file that no longer matches leaves it, then move
-      // on to the file that followed this one. Closing the panel cancels the move.
+      // on to the file that followed this one, on whichever page it is. Closing the panel
+      // cancels the move.
       const nextUid = (items[i + 1] || {}).file_uid;
       const list = S.list;
       await viewFiles($("#main"), [list.run, list.query]);
-      if (S.open && S.open.uid === it.file_uid && nextUid) {
-        S.advance = setTimeout(() => {
-          S.advance = null;
-          if (!S.open || S.open.uid !== it.file_uid || !drawerOpen()) return;
-          const idx = S.list.items.findIndex(x => x.file_uid === nextUid);
-          if (idx >= 0) openFile(idx);
-        }, 350);
+      if (S.open && S.open.uid === it.file_uid) {
+        const now = S.list, at = now.items.findIndex(x => x.file_uid === it.file_uid);
+        const nx = nextUid ? now.items.findIndex(x => x.file_uid === nextUid) : -1;
+        // Still listed: the file after it. Dropped out: the file now in its place.
+        const target = nx >= 0 ? now.page * now.size + nx : at >= 0 ? now.page * now.size + at + 1 : abs;
+        if (target < now.total) {
+          S.advance = setTimeout(() => {
+            S.advance = null;
+            if (!S.open || S.open.uid !== it.file_uid || !drawerOpen()) return;
+            openAt(target);
+          }, 350);
+        } else {
+          const m = $("#savemsg"); if (m) m.textContent += " This was the last file in this selection.";
+          if (!now.items.length && now.total) {   // the page emptied: show the last page that has files
+            const sp = new URLSearchParams(now.query), lp = Math.floor((now.total - 1) / now.size);
+            lp ? sp.set("page", lp) : sp.delete("page");
+            history.replaceState(null, "", `#/files/${enc(now.run)}/${enc(sp.toString())}`);
+            await viewFiles($("#main"), [now.run, sp.toString()]);
+          }
+        }
       }
     } catch (e) { msg.textContent = e.message; }
     finally { const b = $("#save"); if (b && S.open && S.open.uid === it.file_uid) b.disabled = false; }

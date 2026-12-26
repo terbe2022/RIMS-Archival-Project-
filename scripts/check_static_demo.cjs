@@ -119,6 +119,29 @@ const ok = (label, cond, extra = "") => { console.log(cond ? "OK   " : "FAIL ", 
   ok("downloaded history has run version and both entries", rj.run === img && !!rj.run_generated_at && rj.history.length === 2);
   if (shots) await page.screenshot({ path: shots + "/export.png" });
 
+  // moving through the selection crosses the 25-file page boundary
+  const desk = "synthetic-desktop-001";
+  const sel = await page.evaluate(r => api(`/api/runs/${r}/files?decided=no&limit=30`), desk);
+  const uidAt = n => sel.items[n - 1].file_uid;
+  const openUid = () => page.evaluate(() => S.open && S.open.uid);
+  const title = () => page.innerText("#drawer .dh .muted");
+  await go(`#/files/${desk}/${encodeURIComponent("decided=no")}`);
+  await page.click('[data-open="24"]');
+  await page.waitForSelector("#drawer:not([hidden]) form");
+  ok("panel numbers the file within the whole selection", (await title()).includes(`25 OF ${sel.total}`), await title());
+  await page.click("#dnext");
+  await page.waitForFunction(u => S.open && S.open.uid === u && !!document.querySelector("#drawer form"), uidAt(26), { timeout: 5000 }).catch(() => {});
+  ok("Next from file 25 opens file 26 on the next page", (await openUid()) === uidAt(26) && (await title()).includes(`26 OF ${sel.total}`) && /page=1/.test(decodeURIComponent(await page.evaluate(() => location.hash))), await title());
+  await page.click("#dprev");
+  await page.waitForFunction(u => S.open && S.open.uid === u && !!document.querySelector("#drawer form"), uidAt(25), { timeout: 5000 }).catch(() => {});
+  ok("Previous from file 26 returns to file 25 on the first page", (await openUid()) === uidAt(25) && !/page=/.test(decodeURIComponent(await page.evaluate(() => location.hash))));
+  await page.check('input[name=ret][value=keep]');
+  await page.click("#save");
+  await page.waitForFunction(u => S.open && S.open.uid === u && !!document.querySelector("#drawer form"), uidAt(26), { timeout: 5000 }).catch(() => {});
+  ok("saving the last file on a page moves on to the file that followed it", (await openUid()) === uidAt(26) && (await title()).includes(`25 OF ${sel.total - 1}`), `${await openUid()} ${await title()}`);
+  await page.keyboard.press("Escape");
+  await page.evaluate(r => { Object.keys(localStorage).filter(k => k.includes(r)).forEach(k => localStorage.removeItem(k)); }, desk);
+
   // pending is not progress
   const second = await page.evaluate(r => api(`/api/runs/${r}/files?decided=no&limit=1`).then(x => x.items[0].file_uid), img);
   await page.evaluate(([r, u]) => api(`/api/runs/${r}/decisions`, { method: "POST", body: JSON.stringify({ file_uid: u, retention: "keep", needs_review: true }) }), [img, second]);
